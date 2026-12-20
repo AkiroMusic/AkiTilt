@@ -22,17 +22,18 @@ public:
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
-        if (! isEnabled())
-            g.setOpacity (0.4f);
+        // Same caveat as the pill drawer: Graphics::setOpacity is undone by
+        // any later setColour, so the disabled fade rides on the colours.
+        const float fade = isEnabled() ? 1.0f : 0.4f;
 
         auto bounds = getLocalBounds().toFloat().reduced (0.5f);
         juce::Path p;
         p.addRoundedRectangle (bounds, 4.0f);
-        g.setColour (down ? theme::colours::surface2.darker (0.05f)
-                          : (over ? theme::colours::accent.withAlpha (0.14f)
-                                  : theme::colours::surface1));
+        g.setColour ((down ? theme::colours::surface2.darker (0.05f)
+                           : (over ? theme::colours::accent.withAlpha (0.14f)
+                                   : theme::colours::surface1)).withMultipliedAlpha (fade));
         g.fillPath (p);
-        g.setColour (over ? theme::colours::accent : theme::colours::border);
+        g.setColour ((over ? theme::colours::accent : theme::colours::border).withMultipliedAlpha (fade));
         g.strokePath (p, juce::PathStrokeType (1.0f));
 
         const float bw = bounds.getWidth() * 0.50f;
@@ -41,12 +42,17 @@ public:
         const float by = bounds.getBottom() - bh - bounds.getHeight() * 0.16f;
         juce::Path body;
         body.addRoundedRectangle (bx, by, bw, bh, 1.5f);
-        g.setColour (theme::colours::accent);
+        g.setColour (theme::colours::accent.withMultipliedAlpha (fade));
         g.fillPath (body);
+        // Closed shackle: an upper dome from 9 to 3 o'clock with both legs
+        // resting on the body — the badge only shows while the axis IS
+        // locked, so an open-hook glyph would read as "unlocked".
         juce::Path shackle;
         const float r = bw * 0.30f;
         shackle.addCentredArc (bounds.getCentreX(), by, r, r, 0.0f,
-                               juce::MathConstants<float>::pi, 0.0f, true);
+                               -juce::MathConstants<float>::pi * 0.5f,
+                               juce::MathConstants<float>::pi * 0.5f, true);
+        g.setColour (theme::colours::accent.withMultipliedAlpha (fade));
         g.strokePath (shackle, juce::PathStrokeType (1.3f,
                       juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }

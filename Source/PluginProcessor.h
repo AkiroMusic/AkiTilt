@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "Parameters.h"
 #include "DSP/DelayLine.h"
 #include "DSP/FormantShifterEngine.h"
 #include "DSP/NoiseBed.h"
@@ -34,6 +35,15 @@ public:
     void changeProgramName (int, const juce::String&) override {}
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
+
+    // Host-facing bypass wiring: expose the plugin's own bypass parameter —
+    // the one the power button binds and the delay-aligned dry path honours —
+    // so VST3/AU hosts drive it directly instead of building a hidden
+    // zero-latency bypass that desyncs from the reported FFT latency.
+    juce::AudioProcessorParameter* getBypassParameter() const override
+    {
+        return parameters.getParameter (aki::params::bypass);
+    }
 
     juce::AudioProcessorValueTreeState& getParameterTree() { return parameters; }
 

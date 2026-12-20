@@ -1,7 +1,7 @@
 /* ============================================================
    Aurora Glass landing stylesheet
    Structure consumes semantic tokens only — palettes live in
-   tokens.css / palette.css. Forbidden: hardcoded rgba colors.
+   tokens.css. Forbidden: hardcoded rgba colors.
    ============================================================ */
 * { box-sizing: border-box; }
 
@@ -252,7 +252,7 @@ section.block { padding: var(--space-12) 0; }
 }
 .block-head p.sub { color: var(--text-secondary); margin: var(--space-2) 0 0; max-width: 620px; }
 
-/* ---- 特性格：首卡双列（打破均匀卡的 AI 感）---- */
+/* ---- 特性格：首卡双列 ---- */
 .feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
 .feature-card {
   border-radius: var(--radius-lg); padding: var(--space-6);

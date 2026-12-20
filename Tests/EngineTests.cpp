@@ -15,6 +15,10 @@
 #include <functional>
 #include <vector>
 
+// Defined in ProcessorTests.cpp: renders blocks through a real
+// AkiTiltAudioProcessor and returns its own failure count.
+int runProcessorTests();
+
 namespace
 {
 constexpr double testSampleRate = 48000.0;
@@ -110,17 +114,34 @@ int main()
         expect (engine.getLatencySamples() == 2048, "latency reported as fftSize (2048)");
     }
     {
-        // Extreme shift settings stay finite and change the spectrum.
+        // Extreme shift settings stay finite, keep the output energy sane,
+        // and exercise both ends of the Bands knob range (the engine clamps
+        // width to >= 2). The per-bin gain clamp is [0.05, 20], but the RMS
+        // ratio is not exactly clamped by those numbers: at +1200 ct the
+        // warped main-lobe gains sit at the 0.05 floor and the frame-wise
+        // envelope makes the reconstruction a hair lossy, measuring
+        // 0.0498 x dry rms. The lower bound still separates a live wet path
+        // from a nulled one; the upper bound keeps the clamp's ceiling honest.
         for (float cents : { -1200.0f, 1200.0f })
-        {
-            aki::dsp::FormantShifterEngine engine;
-            engine.prepare (testSampleRate, 1);
-            engine.setTargets (cents, 10.0f);
-            auto processed = makeSine (220.0, 1.5);
-            const Rms wet = render (processed,
-                                    [&] (int, float x) { return engine.processSample (0, x); });
-            expect (wet.finite, "extreme formant shift is finite");
-        }
+            for (float width : { 2.0f, 32.0f })
+            {
+                aki::dsp::FormantShifterEngine engine;
+                engine.prepare (testSampleRate, 1);
+                engine.setTargets (cents, width);
+                auto dry = makeSine (220.0, 1.5);
+                double drySum = 0.0;
+                for (float v : dry)
+                    drySum += (double) v * (double) v;
+                const float dryRms = (float) std::sqrt (drySum / (double) dry.size());
+                const Rms wet = render (dry,
+                                        [&] (int, float x) { return engine.processSample (0, x); });
+                char label[160];
+                std::snprintf (label, sizeof (label),
+                               "extreme shift %.0f ct at width %.0f is finite with rms %.4f in [0.02, 20] x %.4f",
+                               cents, width, wet.value, dryRms);
+                expect (wet.finite && wet.value > 0.02f * dryRms && wet.value < 20.0f * dryRms,
+                        label);
+            }
     }
     {
         // Latency-aligned null test: at neutral settings the engine output
@@ -261,6 +282,36 @@ int main()
         expect (diff > 1.0, "envelope snapshot changes with Bands width");
     }
     {
+        // Published spectrum: at neutral settings the curve is the real
+        // magnitude spectrum. A 220 Hz tone lands at bin 9.4 of a 2048-point
+        // transform at 48 kHz (peak bin 9); the old post-IFFT read produced a
+        // fake peak near bin 520 (~12 kHz, the time-domain envelope).
+        aki::dsp::FormantShifterEngine engine;
+        engine.prepare (testSampleRate, 1);
+        for (int i = 0; i < (int) (testSampleRate * 0.5); ++i)
+        {
+            const float x = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0
+                                                     * i / testSampleRate);
+            engine.writeInput (0, x);
+            engine.readOutput (0);
+            engine.advance();
+        }
+        float spectrum[aki::dsp::FormantShifterEngine::maxBins];
+        engine.copyLatestSpectrum (spectrum, engine.getPublishedBins());
+        int peak = 0;
+        for (int k = 1; k < engine.getPublishedBins(); ++k)
+            if (spectrum[k] > spectrum[peak])
+                peak = k;
+        std::printf ("      (published spectrum peak bin %d: bin 9 = %.4g, bin 520 = %.4g)\n",
+                     peak, spectrum[9], spectrum[520]);
+        char label[160];
+        std::snprintf (label, sizeof (label),
+                       "neutral spectrum peaks at the 220 Hz bin (peak %d, expected 8..10)", peak);
+        expect (peak >= 8 && peak <= 10, label);
+        expect (spectrum[9] > 100.0f * spectrum[520],
+                "neutral spectrum bin 9 dominates the time-domain artifact bin");
+    }
+    {
         // User preset files: write a state, scan finds it, read round-trips.
         const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory)
                              .getChildFile ("AkiTiltPresetTest");
@@ -283,11 +334,18 @@ int main()
             }
         expect (userCount == 1 && userEntry != nullptr && userEntry->name == "My Test",
                 "scan finds the written user preset");
-        const auto readBack = aki::presets::readStateFile (userEntry->file);
-        expect (readBack.hasType ("PARAMETERS")
-                    && juce::approximatelyEqual ((double) readBack.getProperty ("formantShift"), 320.0)
-                    && juce::approximatelyEqual ((double) readBack.getProperty ("bands"), 12.0),
-                "preset file round-trips its values");
+        if (userEntry != nullptr)
+        {
+            const auto readBack = aki::presets::readStateFile (userEntry->file);
+            expect (readBack.hasType ("PARAMETERS")
+                        && juce::approximatelyEqual ((double) readBack.getProperty ("formantShift"), 320.0)
+                        && juce::approximatelyEqual ((double) readBack.getProperty ("bands"), 12.0),
+                    "preset file round-trips its values");
+        }
+        else
+        {
+            expect (false, "preset file round-trips its values");
+        }
         dir.deleteRecursively();
         // FFT-size assignment: sizes map onto choice indices, snapping to the
         // nearest window and clamping to the supported range.
@@ -449,45 +507,158 @@ int main()
                 "pitch shifter +7 st stays finite near unity RMS");
     }
     {
-        // Tilt EQ: identity at 0, brightens highs at +12 dB.
+        // Pitch across the 0 st threshold: sweeping the knob in fine 0.01 st
+        // steps (+1 -> 0 -> +1, one step per 5 ms) must not click — the
+        // output's max adjacent-sample step stays below twice the input's
+        // own max step (the old hard switch jumped ~13x that).
+        aki::dsp::PitchShifter shifter;
+        shifter.prepare (testSampleRate, 1);
+        const int samplesPerStep = 240; // one 0.01 st knob step per 5 ms
+        const int totalSteps = 201;     // +1.00..0.00 (101), then 0.00..+1.00 (100)
+        const auto targetFor = [] (int s)
+        {
+            return s <= 100 ? 1.0f - 0.01f * (float) s
+                            : 0.01f * (float) (s - 100);
+        };
+        float maxInStep = 0.0f, maxOutStep = 0.0f;
+        float lastIn = 0.0f, lastOut = 0.0f;
+        for (int i = 0; i < totalSteps * samplesPerStep; ++i)
+        {
+            if (i % samplesPerStep == 0)
+                shifter.setSemitones (targetFor (i / samplesPerStep));
+            const float x = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi
+                                                     * 440.0 * (double) i / testSampleRate);
+            const float out = shifter.processSample (0, x);
+            if (i > 0)
+            {
+                maxInStep = std::max (maxInStep, std::abs (x - lastIn));
+                maxOutStep = std::max (maxOutStep, std::abs (out - lastOut));
+            }
+            lastIn = x;
+            lastOut = out;
+        }
+        std::printf ("      (pitch 0-st crossfade: max in step %.4f, max out step %.4f, ratio %.2fx)\n",
+                     maxInStep, maxOutStep, maxOutStep / maxInStep);
+        char label[160];
+        std::snprintf (label, sizeof (label),
+                       "pitch 0-st crossing stays smooth (out step %.4f < 2 x in step %.4f)",
+                       maxOutStep, maxInStep);
+        expect (maxOutStep < 2.0f * maxInStep, label);
+    }
+    {
+        // Tilt EQ: bit-exact passthrough at 0 dB, about +10 dB at 8 kHz for
+        // +12 dB and the mirrored cut for -12 dB (the old threshold sat below
+        // the passthrough level, so a dead EQ also passed it).
         aki::dsp::TiltEQ eq;
         eq.prepare (testSampleRate, 1);
         auto flat = makeSine (1000.0, 0.5);
+        auto flatExpected = flat;
         const Rms flatOut = render (flat, [&] (int, float x) { return eq.processSample (0, x); });
-        expect (std::abs (flatOut.value - 0.353f) < 0.02f,
-                "tilt at 0 dB is an exact passthrough");
+        float maxDiff = 0.0f;
+        for (size_t i = 0; i < flat.size(); ++i)
+            maxDiff = std::max (maxDiff, std::abs (flat[(size_t) i] - flatExpected[(size_t) i]));
+        expect (maxDiff == 0.0f, "tilt at 0 dB is an exact passthrough");
 
-        eq.setTiltDb (12.0f);
-        eq.update (2400); // advance the 30 ms ramp fully to its target
-        auto bright = makeSine (8000.0, 0.25);
-        double sum = 0.0;
-        for (auto& s : bright)
+        auto measureSineRms = [&eq] (double freq, float tiltDb)
         {
-            s = eq.processSample (0, s);
-            sum += (double) s * (double) s;
-        }
-        const float rmsBright = (float) std::sqrt (sum / (double) bright.size());
-        expect (rmsBright > 0.35f, "tilt +12 dB boosts high frequencies");
+            eq.setTiltDb (tiltDb);
+            eq.update (2400); // advance the 30 ms ramp fully to its target
+            auto sine = makeSine (freq, 0.25);
+            double sum = 0.0;
+            for (auto& s : sine)
+            {
+                s = eq.processSample (0, s);
+                sum += (double) s * (double) s;
+            }
+            return (float) std::sqrt (sum / (double) sine.size());
+        };
+        const float rmsBright = measureSineRms (8000.0, 12.0f);
+        expect (rmsBright > 2.0f * flatOut.value, "tilt +12 dB boosts high frequencies");
+        const float rmsDark = measureSineRms (8000.0, -12.0f);
+        expect (rmsDark < 0.5f * flatOut.value, "tilt -12 dB cuts high frequencies");
     }
     {
-        // Stereo width: 200% grows the side signal.
+        // Tilt bypass boundary: after a silent bypass period the filter
+        // state is flushed, so re-engaging (e.g. +2 dB) starts from a
+        // settled state — the first 64 samples stay silent (a frozen stale
+        // state used to replay a ~0.118 transient into the silence).
+        aki::dsp::TiltEQ eq;
+        eq.prepare (testSampleRate, 1);
+        auto voiced = makeSine (1000.0, 1.0);
+        // Warm the filter up at +6 dB on a 1 kHz tone.
+        eq.setTiltDb (6.0f);
+        for (int start = 0; start < (int) voiced.size(); start += 512)
+        {
+            const int count = juce::jmin (512, (int) voiced.size() - start);
+            eq.update (count);
+            for (int i = 0; i < count; ++i)
+                eq.processSample (0, voiced[(size_t) (start + i)]);
+        }
+        // Bypass at 0 dB and let a second of silence run through.
+        eq.setTiltDb (0.0f);
+        float maxTail = 0.0f;
+        for (int block = 0; block < (int) (testSampleRate / 512.0); ++block)
+        {
+            eq.update (512);
+            for (int i = 0; i < 512; ++i)
+                maxTail = std::max (maxTail, std::abs (eq.processSample (0, 0.0f)));
+        }
+        // Re-engage at +2 dB: the first 64 samples must stay silent.
+        eq.setTiltDb (2.0f);
+        eq.update (512);
+        float first64 = 0.0f;
+        for (int i = 0; i < 64; ++i)
+            first64 = std::max (first64, std::abs (eq.processSample (0, 0.0f)));
+        std::printf ("      (tilt bypass re-engage: first 64 samples max |out| = %.4g, bypass tail %.4g)\n",
+                     first64, maxTail);
+        expect (first64 < 1.0e-3f,
+                "tilt re-engagement after a silent bypass period starts silent");
+    }
+    {
+        // Stereo width: 200% doubles the side signal's amplitude (energy x4)
+        // while the mid stays put, and 0% collapses to mono. The 30 ms width
+        // ramp runs out (1440 samples) before anything is measured.
         aki::dsp::StereoWidth width;
         width.prepare (testSampleRate);
         width.setWidth (2.0f);
         double sideIn = 0.0, sideOut = 0.0;
+        float maxMidDrift = 0.0f;
         for (int i = 0; i < 4800; ++i)
         {
             float l = 0.4f * (float) std::sin (0.05 * i);
             float r = -0.2f * (float) std::sin (0.05 * i);
-            sideIn += std::pow ((double) (l - r) * 0.5, 2.0);
+            const float midIn = 0.5f * (l + r);
+            const double sideInPower = std::pow ((double) (l - r) * 0.5, 2.0);
             width.processSample (l, r);
+            if (i < 1440)
+                continue;
+            sideIn += sideInPower;
             sideOut += std::pow ((double) (l - r) * 0.5, 2.0);
+            maxMidDrift = std::max (maxMidDrift, std::abs (0.5f * (l + r) - midIn));
         }
-        expect (sideOut > sideIn * 2.0, "width 200% doubles side energy");
+        const double ratio = sideOut / sideIn;
+        std::printf ("      (width 200%%: side power ratio %.3f, max mid drift %.2e)\n",
+                     ratio, maxMidDrift);
+        expect (ratio > 3.9 && ratio < 4.1 && maxMidDrift < 1.0e-6f,
+                "width 200% doubles the side amplitude (energy x4) and keeps the mid");
+
+        width.setWidth (0.0f);
+        double sideZero = 0.0;
+        for (int i = 0; i < 4800; ++i)
+        {
+            float l = 0.4f * (float) std::sin (0.05 * i);
+            float r = -0.2f * (float) std::sin (0.05 * i);
+            width.processSample (l, r);
+            if (i >= 1440)
+                sideZero += std::pow ((double) (l - r) * 0.5, 2.0);
+        }
+        expect (sideZero < 1.0e-6, "width 0 collapses the signal to mono");
     }
     {
-        // Noise bed: silent at zero amount, audible at full, muted when the
-        // input follower ducks it.
+        // Noise bed: silent at zero amount, audible at full amount once the
+        // 50 ms amount ramp has run out, quieter at half amount, following
+        // the input envelope monotonically at unsaturated follower points,
+        // and muted when the follower ducks it.
         aki::dsp::NoiseBed bed;
         bed.prepare (testSampleRate, 1);
         bed.setAmount (0.0f);
@@ -495,18 +666,40 @@ int main()
         float silentSum = 0.0f;
         for (int i = 0; i < 4800; ++i)
             silentSum += std::abs (bed.processSample (0));
-        bed.setAmount (1.0f);
-        bed.update();
-        float loudSum = 0.0f;
-        for (int i = 0; i < 4800; ++i)
-            loudSum += std::abs (bed.processSample (0));
+
+        auto measureRms = [&bed] (float amount, float follower)
+        {
+            bed.setAmount (amount);
+            bed.update (4800, follower); // run the 50 ms smoothing to its target
+            double sum = 0.0;
+            for (int i = 0; i < 4800; ++i)
+            {
+                const float s = bed.processSample (0);
+                sum += (double) s * (double) s;
+            }
+            return (float) std::sqrt (sum / 4800.0);
+        };
+        const float rmsFull = measureRms (1.0f, 1.0f);
+        const float rmsFollowerMid = measureRms (1.0f, 0.016f);
+        const float rmsFollowerLow = measureRms (1.0f, 0.004f);
+        const float rmsHalf = measureRms (0.5f, 1.0f);
         bed.update (1, 0.0f);
         float duckedSum = 0.0f;
         for (int i = 0; i < 4800; ++i)
             duckedSum += std::abs (bed.processSample (0));
-        expect (silentSum == 0.0f && loudSum > 0.0f && duckedSum == 0.0f,
-                "noise bed scales with amount and follows the input");
+        std::printf ("      (noise bed rms: full %.4f, follower 0.016 %.4f, follower 0.004 %.4f, half amount %.4f)\n",
+                     rmsFull, rmsFollowerMid, rmsFollowerLow, rmsHalf);
+        expect (silentSum == 0.0f, "noise bed is silent at zero amount");
+        expect (rmsFull > 1.0e-3f, "noise bed is audible at full amount once its ramp settles");
+        expect (rmsFull > rmsFollowerMid && rmsFollowerMid > rmsFollowerLow,
+                "noise bed follows the input envelope monotonically");
+        expect (rmsHalf < rmsFull, "noise bed at half amount is quieter than at full");
+        expect (duckedSum == 0.0f, "noise bed is muted when the follower ducks it");
     }
+
+    // Processor-level suite lives in its own translation unit; its failures
+    // count into the same total.
+    failures += runProcessorTests();
 
     std::printf ("%s\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");
     return failures == 0 ? 0 : 1;

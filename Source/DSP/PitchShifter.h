@@ -9,9 +9,11 @@ namespace aki::dsp
 {
 
 // Dual-window delay-line pitch shifter: two Hann-shaped grains read the
-// delay ring at a sliding offset, crossfading power-complementarily so their
-// envelopes sum to unity. Sits after the formant STFT; hard-bypasses to an
-// exact passthrough near 0 semitones.
+// delay ring at a sliding offset half a window apart, their envelopes
+// summing to unity in amplitude (plain Hann, not power-complementary).
+// Sits after the formant STFT; around 0 semitones it crossfades over 5 ms
+// between the exact passthrough and the granular output, so crossing the
+// threshold is click-free, and both extremes stay bit-exact.
 class PitchShifter
 {
 public:
@@ -24,6 +26,10 @@ public:
         channels = juce::jlimit (1, maxChannels, channels);
         semitones.reset (sampleRate, 0.03);
         semitones.setCurrentAndTargetValue (0.0f);
+        // 5 ms crossfade between the passthrough and the granular grains so
+        // toggling across the 0 st threshold is click-free.
+        grainMix.reset (sampleRate, 0.005);
+        grainMix.setCurrentAndTargetValue (0.0f);
         buffer.assign ((size_t) bufferSize * (size_t) channels, 0.0f);
         phase.assign ((size_t) channels, 0.0f);
         writePositions.assign ((size_t) channels, 0);
@@ -38,7 +44,12 @@ public:
         grainTable[(size_t) windowSize] = grainTable[(size_t) 0];
     }
 
-    void setSemitones (float st) { semitones.setTargetValue (juce::jlimit (-12.0f, 12.0f, st)); }
+    void setSemitones (float st)
+    {
+        st = juce::jlimit (-12.0f, 12.0f, st);
+        semitones.setTargetValue (st);
+        grainMix.setTargetValue (std::abs (st) > 0.005f ? 1.0f : 0.0f);
+    }
 
     float processSample (int channel, float input)
     {
@@ -46,16 +57,19 @@ public:
         int& writeIndex = writePositions[(size_t) channel];
         ring[writeIndex] = input;
 
-        // Only the first channel advances the smoother so the rate stays
+        // Only the first channel advances the smoothers so the rate stays
         // one step per sample regardless of channel count.
         const float st = channel == 0 ? semitones.getNextValue()
                                       : semitones.getCurrentValue();
+        const float grainAmount = channel == 0 ? grainMix.getNextValue()
+                                               : grainMix.getCurrentValue();
         const float ratio = std::exp2 (st * (1.0f / 12.0f));
-        float out = 0.0f;
+        float out = input;
 
-        if (std::abs (st) > 0.005f)
+        if (grainAmount > 1.0e-4f)
         {
             float p = phase[(size_t) channel];
+            float granular = 0.0f;
             for (int grain = 0; grain < 2; ++grain)
             {
                 float pg = std::fmod (p + (float) grain * (windowSize / 2.0f), (float) windowSize);
@@ -67,12 +81,10 @@ public:
                 const float frac = pg - (float) idx;
                 const float envelope = grainTable[(size_t) idx] * (1.0f - frac)
                                      + grainTable[(size_t) idx + 1] * frac;
-                out += ring[readPos] * envelope;
+                granular += ring[readPos] * envelope;
             }
-        }
-        else
-        {
-            out = input;
+            out = grainAmount >= 0.9999f ? granular
+                                         : input + grainAmount * (granular - input);
         }
 
         float& p = phase[(size_t) channel];
@@ -84,7 +96,7 @@ public:
     }
 
 private:
-    juce::SmoothedValue<float> semitones;
+    juce::SmoothedValue<float> semitones, grainMix;
     std::vector<float> buffer;
     std::vector<float> phase;
     std::vector<int> writePositions;

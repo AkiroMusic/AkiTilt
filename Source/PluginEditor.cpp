@@ -44,12 +44,36 @@ AkiTiltAudioProcessorEditor::AkiTiltAudioProcessorEditor (AkiTiltAudioProcessor&
     toneParam = p.getParameterTree().getRawParameterValue (airTone);
     outParam = p.getParameterTree().getRawParameterValue (outputGain);
 
+    // Gesture brackets pair with the pad's press/release so hosts record the
+    // drag as an automation curve; unchanged axes skip the redundant send.
+    pad.onGestureStart = [this]
+    {
+        if (auto* formant = processorRef.getParameterTree().getParameter (formantShift))
+            formant->beginChangeGesture();
+        if (auto* pitch = processorRef.getParameterTree().getParameter (pitchShift))
+            pitch->beginChangeGesture();
+    };
+    pad.onGestureEnd = [this]
+    {
+        if (auto* formant = processorRef.getParameterTree().getParameter (formantShift))
+            formant->endChangeGesture();
+        if (auto* pitch = processorRef.getParameterTree().getParameter (pitchShift))
+            pitch->endChangeGesture();
+    };
     pad.onChange = [this] (float cents, float st)
     {
         if (auto* formant = processorRef.getParameterTree().getParameter (formantShift))
-            formant->setValueNotifyingHost (formant->convertTo0to1 ((float) cents));
+        {
+            const float normalized = formant->convertTo0to1 ((float) cents);
+            if (! juce::approximatelyEqual (formant->getValue(), normalized))
+                formant->setValueNotifyingHost (normalized);
+        }
         if (auto* pitch = processorRef.getParameterTree().getParameter (pitchShift))
-            pitch->setValueNotifyingHost (pitch->convertTo0to1 ((float) st));
+        {
+            const float normalized = pitch->convertTo0to1 ((float) st);
+            if (! juce::approximatelyEqual (pitch->getValue(), normalized))
+                pitch->setValueNotifyingHost (normalized);
+        }
     };
     addAndMakeVisible (pad);
 
@@ -189,13 +213,18 @@ void AkiTiltAudioProcessorEditor::refreshAutoMode()
     // unavailable (dimmed, not hidden).
     xLock.setEnabled (! autoOn);
     formantLockBadge.setEnabled (! autoOn);
+    // The knob stays usable as the fine offset while Auto is on, even when
+    // the X axis was already locked before Auto was engaged.
+    formantKnob.setEnabled (autoOn || ! xLock.getToggleState());
     xLock.setTooltip (autoOn ? "Auto formant drives the X axis"
                              : "Lock the formant axis (hold Alt to invert)");
     formantLockBadge.setTooltip (autoOn ? "Auto formant drives this axis"
                                         : "Release the axis lock");
     formantKnob.setTooltip (autoOn
                                 ? "Formant offset added on top of the auto-tracked shift"
-                                : "");
+                                : (xLock.getToggleState()
+                                       ? "Locked - press the padlock to unlock"
+                                       : ""));
 }
 
 void AkiTiltAudioProcessorEditor::timerCallback()
@@ -221,17 +250,17 @@ void AkiTiltAudioProcessorEditor::timerCallback()
         pad.setSpectrum (spectrum, envelope, bins,
                          processorRef.getSampleRate() > 0.0 ? processorRef.getSampleRate() : 48000.0,
                          processorRef.engine.getPublishedWidth(),
-                         processorRef.engine.getFftSize());
+                         (processorRef.engine.getPublishedBins() - 1) * 2);
     }
     pad.setOverlay (bandsParam->load(), tiltParam->load(), widthParam->load(),
                     airParam->load(), toneParam->load(), outParam->load());
 
-    // Live status: the current STFT size and its round-trip time.
+    // Live status: the current STFT size and its reported latency.
     const double sr = processorRef.getSampleRate() > 0.0 ? processorRef.getSampleRate() : 48000.0;
-    const int fftNow = processorRef.engine.getFftSize();
+    const int fftNow = (processorRef.engine.getPublishedBins() - 1) * 2;
     juce::String status;
     status << "STFT " << fftNow << "\n"
-           << juce::String (fftNow / sr * 1000.0, 1) << " ms round-trip";
+           << juce::String (fftNow / sr * 1000.0, 1) << " ms latency";
     if (status != lastStatusText)
     {
         lastStatusText = status;
@@ -262,10 +291,18 @@ void AkiTiltAudioProcessorEditor::applyPresetEntry (int index)
     if (index < 0 || index >= (int) presetEntries.size())
         return;
     const auto& entry = presetEntries[(size_t) index];
+    // User files may turn out to be anything on disk; only switch when the
+    // state actually parses as a preset, otherwise keep the old selection.
+    bool applied = true;
     if (entry.isFactory)
         aki::presets::apply (processorRef.getParameterTree(), entry.factoryIndex);
     else
-        aki::presets::applyFile (processorRef.getParameterTree(), entry.file);
+        applied = aki::presets::applyFile (processorRef.getParameterTree(), entry.file);
+    if (! applied)
+    {
+        presetBar.setSelectedIndex (currentPresetIndex);
+        return;
+    }
     currentPresetIndex = index;
     presetBar.setSelectedIndex (index);
 }
@@ -279,17 +316,27 @@ void AkiTiltAudioProcessorEditor::openSaveDialog()
 {
     if (saveWindow != nullptr)
         return;
+    // Created with this as its associated component (for centring over the
+    // plugin window) and themed, so the dialog sits in the Aki look and
+    // feel instead of the host's defaults; ownership stays with saveWindow.
     saveWindow.reset (new juce::AlertWindow ("Save preset", "Preset name:",
-                                             juce::AlertWindow::NoIcon));
+                                             juce::AlertWindow::NoIcon, this));
+    saveWindow->setLookAndFeel (&lookAndFeel);
     saveWindow->addTextEditor ("name", "My preset");
-    saveWindow->addButton ("Save", 1);
-    saveWindow->addButton ("Cancel", 0);
-    saveWindow->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int result)
+    saveWindow->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    saveWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    // The host can destroy the editor while the dialog is still open; the
+    // modal callback then still fires (a deleted modal component cancels
+    // asynchronously), so guard both follow-ups with a SafePointer.
+    juce::Component::SafePointer<AkiTiltAudioProcessorEditor> safeThis (this);
+    saveWindow->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis] (int result)
     {
-        if (result == 1 && saveWindow != nullptr)
+        if (safeThis == nullptr)
+            return;
+        if (result == 1 && safeThis->saveWindow != nullptr)
         {
-            const auto name = saveWindow->getTextEditorContents ("name");
-            if (aki::presets::saveUserPreset (processorRef.getParameterTree(), name))
+            const auto name = safeThis->saveWindow->getTextEditorContents ("name");
+            if (aki::presets::saveUserPreset (safeThis->processorRef.getParameterTree(), name))
             {
                 const auto clean = aki::presets::sanitiseName (name);
                 int select = 0;
@@ -297,11 +344,21 @@ void AkiTiltAudioProcessorEditor::openSaveDialog()
                 for (int i = 0; i < (int) entries.size(); ++i)
                     if (! entries[(size_t) i].isFactory && entries[(size_t) i].name == clean)
                         select = i;
-                refreshPresets (select);
-                applyPresetEntry (select);
+                safeThis->refreshPresets (select);
+                safeThis->applyPresetEntry (select);
+            }
+            else
+            {
+                juce::AlertWindow::showMessageBoxAsync (juce::AlertWindow::NoIcon,
+                    "Save preset", "That name is invalid or could not be written.",
+                    "OK", safeThis.getComponent());
             }
         }
-        juce::MessageManager::callAsync ([this] { saveWindow.reset(); });
+        juce::MessageManager::callAsync ([safeThis]
+        {
+            if (safeThis != nullptr)
+                safeThis->saveWindow.reset();
+        });
     }), false);
 }
 
@@ -348,7 +405,7 @@ void AkiTiltAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (colours::textSecondary);
     g.setFont (mono (10.5f * scale()));
-    g.drawText ("v2.0.0  -  Akiro", scaled (400.0f, 502.0f, 336.0f, 16.0f),
+    g.drawText ("v2.0.1  -  Akiro", scaled (400.0f, 502.0f, 336.0f, 16.0f),
                 juce::Justification::centredRight);
 }
 

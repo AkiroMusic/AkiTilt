@@ -21,6 +21,10 @@ public:
     static constexpr float maxSemitones = 12.0f;
 
     std::function<void (float formantCents, float pitchSemitones)> onChange;
+    // Automation gesture brackets fired around every press/release; double
+    // clicks are covered by their own down/up pairs.
+    std::function<void()> onGestureStart;
+    std::function<void()> onGestureEnd;
 
     void paint (juce::Graphics&) override;
     void resized() override;

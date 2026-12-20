@@ -9,7 +9,7 @@ using namespace aki::theme;
 
 void AkiLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPosProportional, float rotaryStartAngle,
-                                       float rotaryEndAngle, juce::Slider&)
+                                       float rotaryEndAngle, juce::Slider& slider)
 {
     auto bounds = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height);
     const float diameter = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.72f;
@@ -52,17 +52,20 @@ void AkiLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int widt
         g.fillPath (strokedValue);
     }
 
-    // Pointer: deep ink-green line + center dot on the surface.
+    // Pointer: deep ink-green line + center dot on the surface; both fade to
+    // the tertiary grey when the knob is disabled so the whole control reads
+    // as unavailable.
+    const bool enabled = slider.isEnabled();
     juce::Path pointer;
     const float pointerLength = radius - arcThickness - 4.0f;
     pointer.startNewSubPath (centre.x + std::sin (angle) * 3.0f,
                              centre.y - std::cos (angle) * 3.0f);
     pointer.lineTo (centre.x + std::sin (angle) * pointerLength,
                     centre.y - std::cos (angle) * pointerLength);
-    g.setColour (colours::textPrimary);
+    g.setColour (enabled ? colours::textPrimary : colours::textTertiary);
     g.strokePath (pointer, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved,
                                                  juce::PathStrokeType::rounded));
-    g.setColour (colours::accent);
+    g.setColour (enabled ? colours::accent : colours::accentSecondary);
     g.fillEllipse (centre.x - 2.6f, centre.y - 2.6f, 5.2f, 5.2f);
 }
 
@@ -70,8 +73,10 @@ void AkiLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bu
                                        bool highlighted, bool)
 {
     // Disabled (not locked — genuinely unavailable) controls fade back.
-    if (! button.isEnabled())
-        g.setOpacity (0.4f);
+    // Graphics::setOpacity is no good here: FillType::setOpacity replaces the
+    // brush alpha outright, so any later setColour would undo it — the fade
+    // therefore rides on the colours themselves.
+    const float fade = button.isEnabled() ? 1.0f : 0.4f;
 
     auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
     const bool on = button.getToggleState();
@@ -85,25 +90,25 @@ void AkiLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& bu
     auto pill = bounds.withHeight (pillHeight).withCentre (bounds.getCentre());
     juce::Path p;
     p.addRoundedRectangle (pill, 10.0f);
-    g.setColour (fill);
+    g.setColour (fill.withMultipliedAlpha (fade));
     g.fillPath (p);
-    g.setColour (on ? colours::accent : colours::border);
+    g.setColour ((on ? colours::accent : colours::border).withMultipliedAlpha (fade));
     g.strokePath (p, juce::PathStrokeType (1.0f));
 
     const float dot = 6.0f;
     const bool narrow = pill.getWidth() < 44.0f;
     if (narrow)
     {
-        g.setColour (on ? colours::accent : colours::textSecondary);
+        g.setColour ((on ? colours::accent : colours::textSecondary).withMultipliedAlpha (fade));
         g.setFont (sansSemiBold (juce::jmin (13.0f, pillHeight - 4.0f)));
         g.drawText (button.getButtonText().toUpperCase(), pill, juce::Justification::centred);
     }
     else
     {
-        g.setColour (on ? colours::accent : colours::textTertiary);
+        g.setColour ((on ? colours::accent : colours::textTertiary).withMultipliedAlpha (fade));
         g.fillEllipse (pill.getX() + 12.0f, pill.getCentreY() - dot * 0.5f, dot, dot);
 
-        g.setColour (on ? colours::accent : colours::textSecondary);
+        g.setColour ((on ? colours::accent : colours::textSecondary).withMultipliedAlpha (fade));
         g.setFont (sansSemiBold (13.0f));
         g.drawText (button.getButtonText().toUpperCase(),
                     juce::Rectangle<float> (pill.getX() + 24.0f, pill.getY(),

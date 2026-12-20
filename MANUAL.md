@@ -4,7 +4,7 @@
 
 **User Manual　·　使用说明书**
 
-Version 2.0.0
+Version 2.0.1
 
 ---
 
@@ -49,10 +49,11 @@ your DAW.
 **Standalone**
 
 Run `AkiTilt.exe` (Windows) or `AkiTilt.app` (macOS). Choose your audio
-device under *Options → Audio settings*.
+device under *Options → Audio/MIDI Settings...*.
 
-> The standalone mutes its audio input by default to prevent feedback. Use
-> headphones if you enable live input.
+> The standalone mutes its audio input by default to prevent feedback.
+> Uncheck **Mute audio input** in the same dialog to hear live input, and
+> use headphones when you do.
 
 ## 4　Quick Start
 
@@ -89,7 +90,9 @@ The **A** pill at the bottom-right of the XY pad switches the formant engine
 to pitch tracking. A detector follows the fundamental of the input (60 Hz–1
 kHz), and the formant shift follows it: higher notes get smaller, brighter
 formants — the way a smaller vocal tract sounds. The anchor is A3 (220 Hz):
-an input at 220 Hz applies no extra shift, an octave above applies +1200 ct.
+an input at 220 Hz applies no extra shift, an octave above applies +1200 ct. The shift is clamped to the formant
+range (±1200 ct): with the knob untouched, notes outside about 110–440 Hz
+saturate the tracker and the shift holds constant.
 The **Formant knob stays active as a fine offset** (±1200 ct) added on top of
 the tracked value. While Auto is engaged the pad's cursor shows the live
 detected value, X-axis dragging is disabled and the **X** lock dims; turning
@@ -100,7 +103,10 @@ non-tonal the tracked shift glides back to the knob value over about 1.5 s.
 
 Conventional pitch shift, decoupled from formant. Formant +320 ct with
 Pitch −2 st is the classic "voice swap": the character changes while the
-melody stays in key.
+melody stays in key. Away from 0 st the granular pitch stage adds about
+1024 samples (≈ 21 ms @ 48 kHz) of latency to the wet path; the dry path
+and the reported latency do not include it, so at Dry/Wet below 100 % the
+dry and wet layers are time-misaligned by that amount.
 
 ### Bands　0–32
 
@@ -111,8 +117,8 @@ smooth, natural envelope curves. The default 10 suits most material.
 ### FFT Size　128–4096
 
 The analysis window of the formant stage, chosen from the selector in the
-right card (the status text below it shows the current size and its
-round-trip time). It is a trade-off:
+right card (the status text below it shows the current size and the latency
+it reports). It is a trade-off:
 
 | Size | Latency | Character |
 |---|---|---|
@@ -145,7 +151,8 @@ A filtered noise bed mixed into the effect — the room a sound lives in.
 Tone sweeps the bed's colour from warm rumble (low) to open air (high), 800
 Hz–12 kHz at constant loudness. The bed **tracks your input level
 continuously** — the louder the sound, the louder the air, like a layer of
-noise wrapped around it; in silence it fades out within half a second. The
+noise wrapped around it; in silence it fades out over about 2.5–3 s (450 ms
+release constant). The
 analysis panel mirrors Tone in its background: green at the default, brown
 toward the low end, grass-green toward the high end.
 
@@ -161,8 +168,8 @@ gentle, warm ceiling.
 ### Limiter / Power
 
 **LIMIT** toggles the output limiter (off by default). The round power
-button bypasses the plugin (the dry path stays delay-aligned, so toggling is
-click-free).
+button bypasses the plugin (the dry path stays delay-aligned, so toggling
+introduces no time offset).
 
 ## 7　The XY Pad
 
@@ -185,7 +192,8 @@ the fine offset. Modifier keys change each drag:
 | **Ctrl** | Snap — formant to 100 ct, pitch to 1 semitone |
 | **Alt** | Temporarily invert the axis locks |
 
-Double-click to reset to centre. Two curves live behind the dot:
+Double-click returns the unlocked axes to centre (locked or auto-held
+axes keep their value). Two curves live behind the dot:
 the cool **spectrum** of what you are hearing and the warm **envelope** — the
 exact curve the Bands knob reshapes. The faint full-width line is the Tilt
 response; the tall ticks along the bottom edge mark the Bands regions; and
@@ -227,7 +235,8 @@ honestly.
 ## 9　Troubleshooting
 
 **No sound in the standalone.** The app mutes live input to avoid feedback.
-Open *Options → Audio settings*, pick an input, and use headphones.
+Open *Options → Audio/MIDI Settings...*, pick an input, uncheck
+**Mute audio input**, and use headphones.
 
 **Null testing.** With default settings AkiTilt is transparent: unity gain,
 the limiter off, and a constant delay (2048 samples at the default FFT size)
@@ -239,8 +248,12 @@ and limiter drive.
 
 **Latency?** The formant stage delays audio by the current FFT size (2048
 samples ≈ 43 ms at 48 kHz by default; 128 points ≈ 2.7 ms). The plugin
-reports this to your DAW, which compensates other tracks automatically. For
-live monitoring through the standalone, use headphones and expect this delay.
+reports this to your DAW, which compensates other tracks automatically.
+When Pitch is away from 0, the pitch stage adds ≈ 1024 samples (≈ 21 ms @
+48 kHz) on the wet path that is not reported: at Dry/Wet below 100 % the
+dry and wet layers sit out of sync by that amount, and host PDC
+under-compensates by it. For live monitoring through the
+standalone, use headphones and expect this delay.
 
 **Bands seems to do nothing.** Bands sets the resolution of the formant
 shift, so it only shapes the sound while **Formant is away from 0** — at
@@ -285,8 +298,8 @@ tones for a firm lock.
 |---|---|
 | Formats | VST3, AU, Standalone (Windows x64 & macOS universal) |
 | Channels | Mono or stereo in/out |
-| Latency | FFT-size dependent, 128…4096 samples (default 2048), reported to host |
-| Parameters | 14 (13 automatable; FFT Size is a setup setting) |
+| Latency | FFT-size dependent, 128…4096 samples (default 2048), reported to host; Pitch ≠ 0 adds ≈ 1024 samples (≈ 21 ms @ 48 kHz) on the wet path, unreported |
+| Parameters | 13 (12 automatable; FFT Size is a setup setting) |
 | Presets | 9 factory presets, A/B compare |
 | Test coverage | Offline DSP test suite (`AkiTiltTests`) |
 | License | GNU GPL v3 |
@@ -299,7 +312,7 @@ tones for a firm lock.
 
 **使用说明书**
 
-版本 2.0.0
+版本 2.0.1
 
 ---
 
@@ -335,9 +348,9 @@ AkiTilt 是为 Botanica（petalcore）制作打造的变形与质感插件。它
 
 **独立版**
 
-运行 `AkiTilt.exe`（Windows）或 `AkiTilt.app`（macOS），在 *Options → Audio settings* 中选择音频设备。
+运行 `AkiTilt.exe`（Windows）或 `AkiTilt.app`（macOS），在 *Options → Audio/MIDI Settings...* 中选择音频设备。
 
-> 独立版默认静音音频输入以防止啸叫。如需开启实时输入，请佩戴耳机。
+> 独立版默认静音音频输入以防止啸叫。在同一个对话框中取消勾选 **Mute audio input** 才能听到实时输入，开启后请佩戴耳机。
 
 ## 4　快速上手
 
@@ -363,11 +376,11 @@ formant 级以可选的 STFT 分辨率运行——128 到 4096 点,默认 2048�
 
 ### Auto Formant　A / 关
 
-XY Pad 右下角的 **A** 药丸把 formant 引擎切到音高跟踪模式。检测器跟随输入的基频（60 Hz–1 kHz）,formant 偏移随之移动：音越高，共振峰越小越亮——正如更短的声道。锚点是 A3（220 Hz）：输入 220 Hz 不产生额外偏移，高一个八度即 +1200 ct。**Formant 旋钮保持可用,作为叠加在跟踪值之上的微调偏移**（±1200 ct）。Auto 开启时,面板光标实时显示检测值,X 轴拖动被禁用、**X** 锁变灰;关闭 Auto 立即恢复手动控制。输入静音或无音高时,跟踪的偏移会在约 1.5 秒内滑回旋钮值。
+XY Pad 右下角的 **A** 药丸把 formant 引擎切到音高跟踪模式。检测器跟随输入的基频（60 Hz–1 kHz）,formant 偏移随之移动：音越高，共振峰越小越亮——正如更短的声道。锚点是 A3（220 Hz）：输入 220 Hz 不产生额外偏移，高一个八度即 +1200 ct。偏移被钳制在 formant 量程（±1200 ct）内：旋钮未动时，约 110–440 Hz 之外的音高会让跟踪饱和，偏移保持恒定。**Formant 旋钮保持可用,作为叠加在跟踪值之上的微调偏移**（±1200 ct）。Auto 开启时,面板光标实时显示检测值,X 轴拖动被禁用、**X** 锁变灰;关闭 Auto 立即恢复手动控制。输入静音或无音高时,跟踪的偏移会在约 1.5 秒内滑回旋钮值。
 
 ### Pitch　±12 st
 
-常规音高移动，与 formant 完全解耦。"Formant +320 ct + Pitch −2 st"是经典的换声配方：角色变了，旋律仍在调上。
+常规音高移动，与 formant 完全解耦。"Formant +320 ct + Pitch −2 st"是经典的换声配方：角色变了，旋律仍在调上。Pitch 偏离 0 st 时，颗粒音高级给湿路增加约 1024 采样（48 kHz 下约 21 ms）的延迟；干路与上报延迟都不包含它，Dry/Wet 低于 100 % 时干湿两层错开这段时间。
 
 ### Bands　0–32
 
@@ -375,7 +388,7 @@ XY Pad 右下角的 **A** 药丸把 formant 引擎切到音高跟踪模式。检
 
 ### FFT Size　128–4096
 
-formant 级的分析窗口,在右侧卡片顶部的下拉框选择（下方状态文字显示当前尺寸与往返时间）。这是一个取舍：
+formant 级的分析窗口,在右侧卡片右下方的下拉框选择（下方状态文字显示当前尺寸与其上报的延迟）。这是一个取舍：
 
 | 尺寸 | 延迟 | 音色特征 |
 |---|---|---|
@@ -396,7 +409,7 @@ formant 级的分析窗口,在右侧卡片顶部的下拉框选择（下方状�
 
 ### Air　0–100 %　·　Tone　0–100 %
 
-混入效果路的滤波噪声底——声音所处的"房间"。Tone 从暖鸣（低）扫到开阔空气感（高），800 Hz…12 kHz 等响度设计。噪声床**连续跟随输入电平**——声音越大空气越响，像包裹在声音外的一层；静音后半秒内淡出。分析面板的底色随 Tone 变化：默认为绿，偏低端泛棕，偏高端泛草绿。
+混入效果路的滤波噪声底——声音所处的"房间"。Tone 从暖鸣（低）扫到开阔空气感（高），800 Hz…12 kHz 等响度设计。噪声床**连续跟随输入电平**——声音越大空气越响，像包裹在声音外的一层；静音后约 2.5–3 s 内淡出（450 ms 释放常数）。分析面板的底色随 Tone 变化：默认为绿，偏低端泛棕，偏高端泛草绿。
 
 ### Dry/Wet　0–100 %
 
@@ -408,7 +421,7 @@ formant 级的分析窗口,在右侧卡片顶部的下拉框选择（下方状�
 
 ### Limiter / 电源
 
-**LIMIT** 开关控制输出限制器（默认关闭）。圆形电源按钮旁路整个插件（干路延迟保持对齐，切换无爆音）。
+**LIMIT** 开关控制输出限制器（默认关闭）。圆形电源按钮旁路整个插件（干路延迟保持对齐，切换不产生时间偏移）。
 
 ## 7　XY Pad
 
@@ -421,7 +434,7 @@ Pad 横轴为 **Formant**、纵轴为 **Pitch**，一次手势即可扫出声音
 | **Ctrl** | 吸附——formant 对齐 100 ct，pitch 对齐 1 半音 |
 | **Alt** | 临时反转轴锁 |
 
-双击回到中心。圆点背后有两条曲线：冷色的 **spectrum** 是你正在听到的实时频谱，暖色的 **envelope** 正是 Bands 旋钮所塑造的包络曲线；那条贯穿全宽的浅色线是 Tilt 响应曲线；底边的高刻度标出 Bands 的频带区域；面板底色也会随 Tone 变化——默认为绿，偏低端泛棕，偏高端泛草绿。角落的 overlay 列出 BANDS / TILT / WIDTH / AIR / OUT。
+双击让未锁定的轴回到中心（被锁或被 Auto 接管的轴保持原值）。圆点背后有两条曲线：冷色的 **spectrum** 是你正在听到的实时频谱，暖色的 **envelope** 正是 Bands 旋钮所塑造的包络曲线；那条贯穿全宽的浅色线是 Tilt 响应曲线；底边的高刻度标出 Bands 的频带区域；面板底色也会随 Tone 变化——默认为绿，偏低端泛棕，偏高端泛草绿。角落的 overlay 列出 BANDS / TILT / WIDTH / AIR / OUT。
 
 ## 8　预设
 
@@ -447,11 +460,11 @@ A/B 保存两套完整设置；来回切换才能诚实地判断改动。
 
 ## 9　常见问题
 
-**独立版没有声音。** 应用默认静音输入以防啸叫。打开 *Options → Audio settings* 选择输入设备，并佩戴耳机。
+**独立版没有声音。** 应用默认静音输入以防啸叫。打开 *Options → Audio/MIDI Settings...* 选择输入设备、取消勾选 **Mute audio input**，并佩戴耳机。
 
 **Null test（对消测试）。** 默认设置下 AkiTilt 是透明的：unity 增益、限制器关闭,固定延迟（默认 FFT 尺寸下为 2048 采样）由 DAW 自动补偿。离线延迟对齐对消在 2048 点下最差采样残差为 **0.035 %（约 −69 dB）**——这是 STFT 算法的窗纹波本底，不可闻；DAW 内实际对消残留还取决于宿主 PDC 对齐精度。**Out** 旋钮保留用于电平微调和推动限制器。
 
-**有延迟吗？** formant 级滞后量为当前 FFT 尺寸（默认 2048 采样,48 kHz 下约 43 ms;128 点约 2.7 ms）。插件已向 DAW 上报，其它轨道会被自动补偿。通过独立版做实时监听时请佩戴耳机并接受该延迟。
+**有延迟吗？** formant 级滞后量为当前 FFT 尺寸（默认 2048 采样,48 kHz 下约 43 ms;128 点约 2.7 ms）。插件已向 DAW 上报，其它轨道会被自动补偿。Pitch 偏离 0 时，音高级会给湿路增加约 1024 采样（48 kHz 下约 21 ms）且不上报：Dry/Wet 低于 100 % 时干湿两层错开这段时间，宿主 PDC 也会少补这一段。通过独立版做实时监听时请佩戴耳机并接受该延迟。
 
 **Bands 好像没效果。** Bands 设定的是 formant 移动的分析分辨率，只在 **Formant 偏离 0** 时参与塑形——0 ct 时移动比为 1，任何 Bands 值在数学上都不产生变化（算法设计如此）。把 Formant 设到 ±400 ct，再在 3 → 20 之间扫 Bands，同时观察面板上暖色包络曲线的变化。
 
@@ -471,8 +484,8 @@ A/B 保存两套完整设置；来回切换才能诚实地判断改动。
 |---|---|
 | 格式 | VST3、AU、Standalone（Windows x64 与 macOS 通用二进制） |
 | 通道 | 单声道或立体声输入/输出 |
-| 延迟 | 随 FFT 尺寸,128…4096 采样（默认 2048）,已上报宿主 |
-| 参数 | 14 个（13 个可自动化;FFT Size 为设定项） |
+| 延迟 | 随 FFT 尺寸,128…4096 采样（默认 2048）,已上报宿主；Pitch ≠ 0 时湿路另加约 1024 采样（48 kHz 下约 21 ms），不上报 |
+| 参数 | 13 个（12 个可自动化；FFT Size 为设定项） |
 | 预设 | 9 个出厂预设，A/B 对比 |
 | 测试 | 离线 DSP 测试套件（`AkiTiltTests`） |
 | 许可证 | GNU GPL v3 |

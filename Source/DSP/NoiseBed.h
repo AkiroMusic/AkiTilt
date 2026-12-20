@@ -56,9 +56,14 @@ public:
         tone.skip (juce::jmax (0, numSamples - 1));
         const float t = tone.getNextValue();
         const float freq = 800.0f * std::pow (15.0f, t);
-        auto coeffs = juce::dsp::IIR::Coefficients<float>::makeBandPass (sampleRateHz, freq, 1.0f);
+        // Heap-free coefficient update: the array factory returns plain
+        // values and operator= rewrites the shared coefficient object in
+        // place; the object and its 8-slot storage are allocated once at
+        // filter construction, so this path never allocates on the audio
+        // thread.
+        const auto coeffs = juce::dsp::IIR::ArrayCoefficients<float>::makeBandPass (sampleRateHz, freq, 1.0f);
         for (int ch = 0; ch < activeChannels; ++ch)
-            bandpass[ch].coefficients = coeffs;
+            *bandpass[ch].coefficients = coeffs;
         const float levelNorm = std::sqrt (2400.0f / freq);
 
         currentGain = a * a * 0.12f * trackCurve * levelNorm;

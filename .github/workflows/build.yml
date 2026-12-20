@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -18,16 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache JUCE 8.0.8
+      - name: Cache JUCE 8.0.18-security
         id: juce-cache
         uses: actions/cache@v4
         with:
           path: libs/JUCE
-          key: juce-8.0.8
+          key: juce-8.0.18-security
 
       - name: Fetch JUCE
         if: steps.juce-cache.outputs.cache-hit != 'true'
-        run: git clone --depth 1 --branch 8.0.8 https://github.com/juce-framework/JUCE.git libs/JUCE
+        run: git clone --depth 1 --branch 8.0.18-security https://github.com/juce-framework/JUCE.git libs/JUCE
 
       - name: Configure (macOS, universal binary)
         if: runner.os == 'macOS'
@@ -49,20 +50,56 @@ jobs:
 
       # Apple's official AU validation: proves the .component registers and
       # passes AudioUnit validation on a stock macOS — the gate Logic uses.
+      # The release/ copy is produced by the AkiTiltReleaseCopy target, which
+      # runs after the Xcode CodeSign phase, so this validates exactly the
+      # bundle that gets packaged.
       - name: Validate AU (auval)
         if: runner.os == 'macOS'
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R build/AkiTilt_artefacts/Release/AU/AkiTilt.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R release/AkiTilt.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -v aufx Aktl Akr0
 
-      # TODO: add a pluginval validation pass (v2.1) once it is packaged for CI use.
+      # The release/ copies are what users actually get; a bundle that lost
+      # its signature (or never had one) would only run on Intel Macs.
+      - name: Verify macOS bundle signatures
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --verbose=1 release/AkiTilt.vst3
+          codesign --verify --verbose=1 release/AkiTilt.component
+          codesign --verify --verbose=1 release/AkiTilt.app
 
-      - name: Upload build artifacts
+      # Package the release zip on the native OS so Unix modes survive: the
+      # v2.0.0 macOS asset was re-zipped on Windows and shipped its Mach-O
+      # binaries without the executable bit. The license text rides along so
+      # the zip satisfies GPLv3 §6 on its own.
+      - name: Package release zip (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          V=$(sed -n 's/.*VERSION \([0-9.]*\) LANGUAGES.*/\1/p' CMakeLists.txt | head -1)
+          cp LICENSE release/
+          (cp THIRD-PARTY-NOTICES.md release/ 2>/dev/null || true)
+          (cd release && zip -r -X -y "../AkiTilt-v${V}-macOS.zip" .)
+
+      - name: Package release zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'VERSION (\S+) LANGUAGES').Matches[0].Groups[1].Value
+          Copy-Item LICENSE release/
+          if (Test-Path THIRD-PARTY-NOTICES.md) { Copy-Item THIRD-PARTY-NOTICES.md release/ }
+          Compress-Archive -Path release/* -DestinationPath "AkiTilt-v$v-Windows-x64.zip" -Force
+
+      - name: Upload release zip
         uses: actions/upload-artifact@v4
         with:
           name: AkiTilt-${{ matrix.os }}
-          path: |
-            release/
-            test_output.txt
+          path: AkiTilt-v*.zip
+
+      - name: Upload test output
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-${{ matrix.os }}
+          path: test_output.txt

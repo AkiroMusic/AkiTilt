@@ -140,14 +140,22 @@ private:
             if (! voiced)
             {
                 voiced = true;
+                // SmoothedValue::reset snaps the current value to the old
+                // target, so re-anchor the glide before retargeting.
+                const float cur = cents.getCurrentValue();
                 cents.reset (inputRate, voicedTimeSeconds);
+                cents.setCurrentAndTargetValue (cur);
             }
             cents.setTargetValue (detectedCents);
         }
         else if (voiced)
         {
             voiced = false;
+            // Same re-anchor: reset alone would snap to the last voiced
+            // target and restart the 1.5 s release from a jump.
+            const float cur = cents.getCurrentValue();
             cents.reset (inputRate, unvoicedTimeSeconds);
+            cents.setCurrentAndTargetValue (cur);
             cents.setTargetValue (0.0f);
         }
     }

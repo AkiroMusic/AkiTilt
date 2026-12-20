@@ -77,7 +77,11 @@ void AkiTiltAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int channels = juce::jmin (2, getTotalNumInputChannels());
 
     const bool bypassed = bypassParam->load() > 0.5f;
-    engine.setTargets (formantParam->load(), bandsParam->load());
+    // Read before the manual target below: in Auto mode a knob write here
+    // would clobber the Auto target set at the end of the previous block
+    // before any sample consumes it, so the manual write is skipped.
+    const bool autoFormant = formantModeParam->load() > 0.5f;
+    if (! autoFormant) engine.setTargets (formantParam->load(), bandsParam->load());
     pitchShifter.setSemitones (pitchParam->load());
     tiltEQ.setTiltDb (tiltParam->load());
     tiltEQ.update (numSamples);
@@ -88,7 +92,6 @@ void AkiTiltAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     mixSmoothed.setTargetValue (mixParam->load() / 100.0f);
     outGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (outGainParam->load()));
     const bool limiterOn = limiterParam->load() > 0.5f;
-    const bool autoFormant = formantModeParam->load() > 0.5f;
 
     // Apply a pending FFT-size change at the block boundary. Every per-order
     // resource is preallocated in the engine, so this never allocates; the
@@ -114,7 +117,12 @@ void AkiTiltAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         for (int ch = 0; ch < channels; ++ch)
         {
-            const float input = buffer.getSample (ch, sample);
+            float input = buffer.getSample (ch, sample);
+            // A non-finite host sample would poison the tilt IIR stage
+            // permanently (its recursive state never self-heals), while the
+            // STFT engine recovers on its own — sanitise at the entry point.
+            if (! std::isfinite (input))
+                input = 0.0f;
             dry[ch] = dryDelay.processSample (ch, input);
             engine.writeInput (ch, input);
             monoSum += input;
@@ -158,10 +166,10 @@ void AkiTiltAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         dryDelay.advance();
     }
 
-    // In Auto mode the detected pitch (offset by the Formant knob) is what
-    // drives the engine; the manual path at the top of the block already set
-    // its targets. One block of detection lag hides inside the engine's own
-    // 20 ms parameter smoothing.
+    // In Auto mode the engine target is set only here, at the end of the
+    // block, from the detected pitch (offset by the Formant knob); the one
+    // block of detection lag hides inside the engine's 20 ms parameter
+    // smoothing. Manual mode sets the knob target at the top of the block.
     if (autoFormant)
     {
         const float effective = aki::dsp::autoFormantCents (detectedCents, formantParam->load());

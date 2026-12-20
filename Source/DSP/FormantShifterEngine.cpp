@@ -126,8 +126,10 @@ void FormantShifterEngine::processFrame (int channel)
     fft.performRealOnlyForwardTransform (data);
 
     frameMagnitudes[(size_t) 0] = std::abs (data[0]) + 1.0e-9f;
-    frameMagnitudes[(size_t) (numBins - 1)] = std::abs (data[1]) + 1.0e-9f;
-    for (int k = 1; k < numBins - 1; ++k)
+    // JUCE 8 real-FFT output is interleaved: data[1] is Im(DC), always zero
+    // for a real transform; the Nyquist bin lives at data[fftSize] and
+    // data[fftSize + 1], so the generic loop below covers it as the last bin.
+    for (int k = 1; k < numBins; ++k)
     {
         const float re = data[2 * k], im = data[2 * k + 1];
         const float magnitude = std::sqrt (re * re + im * im) + 1.0e-9f;
@@ -136,9 +138,9 @@ void FormantShifterEngine::processFrame (int channel)
 
     // Peak-region envelope: one maximum per width-sized region (accepted only
     // above the region average), interpolated into an envelope, shifted, then
-    // reapplied as per-bin gains. The width is defined in BINS (reference
-    // semantics) so the Bands knob keeps its full sweep at every FFT size —
-    // at smaller sizes the same width simply covers proportionally more Hz.
+    // reapplied as per-bin gains. The width is defined in BINS so the Bands
+    // knob keeps its full sweep at every FFT size — at smaller sizes the same
+    // width simply covers proportionally more Hz.
     const int width = juce::jlimit (2, juce::jmax (2, envelopeBins / 2),
                                     juce::roundToInt (currentEnvelopeWidth));
     const int regionCount = (envelopeBins + width - 1) / width;
@@ -213,16 +215,19 @@ void FormantShifterEngine::processFrame (int channel)
                                                        1.0e-9f);
             const float gain = juce::jlimit (0.05f, 20.0f,
                                              shifted / originalEnvelope);
+            // Published spectrum: the warped frame's magnitude, read while
+            // data still holds the complex spectrum (before the inverse FFT).
+            if (channel == 0)
+                postMagnitudes[(size_t) k] = frameMagnitudes[(size_t) k] * gain;
             if (k == 0)
             {
                 data[0] *= gain;
             }
-            else if (k == numBins - 1)
-            {
-                data[1] *= gain;
-            }
             else
             {
+                // k == numBins - 1 is the Nyquist pair at data[fftSize] /
+                // data[fftSize + 1] — the same interleaved path as every
+                // other bin.
                 data[2 * k] *= gain;
                 data[2 * k + 1] *= gain;
             }
@@ -230,9 +235,12 @@ void FormantShifterEngine::processFrame (int channel)
     }
     else if (channel == 0)
     {
-        // Neutral shift: the unshifted envelope is what the UI shows.
+        // Neutral shift: the unshifted envelope is what the UI shows, and the
+        // published spectrum is the frame's own magnitude spectrum.
         std::copy (interpolated.begin(), interpolated.begin() + envelopeBins,
                    shiftedEnvelope.begin());
+        std::copy (frameMagnitudes.begin(), frameMagnitudes.begin() + numBins,
+                   postMagnitudes.begin());
     }
     fft.performRealOnlyInverseTransform (data);
     window.multiplyWithWindowingTable (data, (size_t) fftSize);
@@ -247,14 +255,6 @@ void FormantShifterEngine::processFrame (int channel)
     {
         // Publish the post-effect spectrum (what the frame turns into after
         // the envelope warp) and the shifted envelope for the UI.
-        postMagnitudes[(size_t) 0] = std::abs (data[0]) + 1.0e-9f;
-        postMagnitudes[(size_t) (numBins - 1)] = std::abs (data[1]) + 1.0e-9f;
-        for (int k = 1; k < numBins - 1; ++k)
-        {
-            const float re = data[2 * k], im = data[2 * k + 1];
-            postMagnitudes[(size_t) k] = std::sqrt (re * re + im * im) + 1.0e-9f;
-        }
-
         const uint32_t next = (spectrumLatest.load (std::memory_order_relaxed) + 1u) % 3u;
         std::copy (postMagnitudes.begin(), postMagnitudes.begin() + numBins,
                    spectrumSlots[(size_t) next].begin());

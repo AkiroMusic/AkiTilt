@@ -19,8 +19,8 @@ namespace aki::dsp
 //   * peak-region spectral envelope: one magnitude maximum per width-sized
 //     region (accepted only above the region average), linearly interpolated
 //     between anchors at bin 0 and bin envelopeBins-1; the region width is
-//     defined in bins (reference semantics), so the Bands knob sweeps its
-//     whole range at every FFT size
+//     defined in bins, so the Bands knob sweeps its whole range at every
+//     FFT size
 //   * envelope warped by reading at bin k / ratio (ratio = 2^(cents/1200))
 //     with linear interpolation; the complex spectrum is scaled by
 //     shifted/original, clamped to [0.05, 20], with 1e-9 epsilon floors

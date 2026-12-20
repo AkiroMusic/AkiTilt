@@ -45,6 +45,17 @@ public:
 
     }
 
+    // TooltipWindow only reads the deepest component under the mouse, and
+    // title/slider/readout fill the whole bounds — forward the tooltip to
+    // the children it will actually be looked up on.
+    void setTooltip (const juce::String& newTooltip) override
+    {
+        SettableTooltipClient::setTooltip (newTooltip);
+        title.setTooltip (newTooltip);
+        slider.setTooltip (newTooltip);
+        readout.setTooltip (newTooltip);
+    }
+
     void resized() override
     {
         auto bounds = getLocalBounds();

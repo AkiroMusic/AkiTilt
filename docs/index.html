@@ -86,14 +86,14 @@
     </div>
     <div class="qs-grid">
       <div class="qs-steps material-liquid double-bezel spring-in">
-        <ol><li><b>Download</b> the latest release for your OS.</li><li><b>VST3</b> — copy <b>AkiTilt.vst3</b> into your system VST3 folder.</li><li><b>macOS AU</b> — copy <b>AkiTilt.component</b> into /Library/Audio/Plug-Ins/Components.</li><li>Reload your DAW and look for <b>AkiTilt</b> in the plugin list.</li></ol>
+        <ol><li><b>Download</b> the latest release for your OS.</li><li><b>VST3</b> — copy <b>AkiTilt.vst3</b> into your system VST3 folder.</li><li><b>macOS AU</b> — copy <b>AkiTilt.component</b> into /Library/Audio/Plug-Ins/Components.</li><li><b>macOS</b> — run once on the unzipped bundles: <code>xattr -dr com.apple.quarantine AkiTilt.vst3 AkiTilt.component AkiTilt.app</code></li><li>Reload your DAW and look for <b>AkiTilt</b> in the plugin list.</li></ol>
       </div>
       <div class="code-card panel-contrast spring-in" style="animation-delay:80ms">
         <div class="code-title"><span class="dot"></span>shell — build from source</div>
-        <pre>git clone --depth 1 --branch 8.0.8 \
+        <pre>git clone --depth 1 --branch 8.0.18-security \
   https://github.com/juce-framework/JUCE.git libs/JUCE
 
-cmake -S . -B build -G &quot;Visual Studio 17 2022&quot; -A x64
+cmake -S . -B build -A x64
 cmake --build build --config Release
 
 # release/AkiTilt.vst3 — fresh copy on every build</pre>
@@ -126,14 +126,14 @@ cmake --build build --config Release
     <div class="detail-card material-liquid double-bezel"><table class="detail-table"><thead><tr><th>模块</th><th>范围</th><th>作用</th></tr></thead><tbody><tr><td>Formant</td><td>±1200 ct</td><td>在不改变音高的前提下移动频谱包络</td></tr><tr><td>Auto Formant</td><td>on/off</td><td>跟随输入音高，旋钮变为微调偏移</td></tr><tr><td>Bands</td><td>0–32</td><td>频谱包络分析分辨率</td></tr><tr><td>Pitch</td><td>±12 st</td><td>粒度音高移调，与共振峰解耦</td></tr><tr><td>Tilt</td><td>±12 dB</td><td>单旋钮明暗倾斜，带响度补偿</td></tr><tr><td>Width</td><td>0–200 %</td><td>湿信号 mid/side 立体声加宽</td></tr><tr><td>Air + Tone</td><td>0–100 %</td><td>滤波噪声床，从暖嘶声到开阔空气感</td></tr><tr><td>Out</td><td>−24…+12 dB</td><td>输出微调，进入软 tanh 限制器</td></tr><tr><td>FFT Size</td><td>128–4096</td><td>分析窗长：延迟与共振峰平滑度的取舍</td></tr></tbody></table></div>
     <div class="qs-grid" style="margin-top:var(--space-8)">
       <div class="qs-steps material-liquid double-bezel spring-in">
-        <ol><li><b>下载</b>对应系统的最新版本。</li><li><b>VST3</b> — 将 <b>AkiTilt.vst3</b> 复制到系统 VST3 目录。</li><li><b>macOS AU</b> — 将 <b>AkiTilt.component</b> 复制到 /Library/Audio/Plug-Ins/Components。</li><li>重载 DAW，在插件列表中找到 <b>AkiTilt</b>。</li></ol>
+        <ol><li><b>下载</b>对应系统的最新版本。</li><li><b>VST3</b> — 将 <b>AkiTilt.vst3</b> 复制到系统 VST3 目录。</li><li><b>macOS AU</b> — 将 <b>AkiTilt.component</b> 复制到 /Library/Audio/Plug-Ins/Components。</li><li><b>macOS</b> — 对解压出的三个 bundle 执行一次：<code>xattr -dr com.apple.quarantine AkiTilt.vst3 AkiTilt.component AkiTilt.app</code></li><li>重载 DAW，在插件列表中找到 <b>AkiTilt</b>。</li></ol>
       </div>
       <div class="code-card panel-contrast spring-in" style="animation-delay:80ms">
         <div class="code-title"><span class="dot"></span>shell — build from source</div>
-        <pre>git clone --depth 1 --branch 8.0.8 \
+        <pre>git clone --depth 1 --branch 8.0.18-security \
   https://github.com/juce-framework/JUCE.git libs/JUCE
 
-cmake -S . -B build -G &quot;Visual Studio 17 2022&quot; -A x64
+cmake -S . -B build -A x64
 cmake --build build --config Release
 
 # release/AkiTilt.vst3 — fresh copy on every build</pre>

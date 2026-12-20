@@ -133,11 +133,15 @@ inline void apply (juce::AudioProcessorValueTreeState& apvts, int index)
             (float) fftIndexFromSize (preset.fftSize)));
 }
 
-inline void applyFile (juce::AudioProcessorValueTreeState& apvts, const juce::File& file)
+// Applies a user preset file; returns false (leaving the state untouched)
+// when the file does not parse as a parameter state.
+inline bool applyFile (juce::AudioProcessorValueTreeState& apvts, const juce::File& file)
 {
     auto tree = readStateFile (file);
-    if (tree.hasType ("PARAMETERS"))
-        apvts.replaceState (tree);
+    if (! tree.hasType ("PARAMETERS"))
+        return false;
+    apvts.replaceState (tree);
+    return true;
 }
 
 } // namespace aki::presets

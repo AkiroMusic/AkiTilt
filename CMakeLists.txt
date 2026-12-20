@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(AkiTilt VERSION 2.0.0 LANGUAGES C CXX)
+project(AkiTilt VERSION 2.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,7 @@ endif()
 juce_add_plugin(AkiTilt
     PRODUCT_NAME "AkiTilt"
     COMPANY_NAME "Akiro"
+    COMPANY_WEBSITE "https://akiromusic.github.io/AkiTilt/"
     BUNDLE_ID "com.akiro.akitilt"
     PLUGIN_MANUFACTURER_CODE Akr0
     PLUGIN_CODE Aktl
@@ -54,8 +55,7 @@ target_include_directories(AkiTilt PRIVATE Source)
 target_compile_definitions(AkiTilt PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(AkiTilt
     PRIVATE
@@ -68,26 +68,34 @@ target_link_libraries(AkiTilt
         juce::juce_recommended_warning_flags)
 
 # Keep a ready-to-test copy of the binaries in <root>/release. macOS targets
-# are bundles (.vst3/.component/.app): TARGET_FILE points at the inner
-# executable there, so TARGET_BUNDLE_DIR is the thing to copy, into a named
-# destination (copy_directory copies a directory's CONTENTS).
+# are bundles (.vst3/.component/.app): TARGET_BUNDLE_DIR is the thing to
+# copy, into a named destination (copy_directory copies a directory's
+# CONTENTS). On macOS the copy must NOT run in POST_BUILD: under the Xcode
+# generator POST_BUILD executes before the CodeSign phase, so a POST_BUILD
+# copy would ship unsigned bundles (see JUCEUtils.cmake's note). A separate
+# custom target depending on the bundles runs after each one is fully built
+# and signed. A copy line is only written for a target that exists.
 if (APPLE)
-    add_custom_command(TARGET AkiTilt_VST3 POST_BUILD
+    set(AKITILT_RELEASE_DEPS AkiTilt_VST3)
+    set(AKITILT_RELEASE_CMDS
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/release
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             $<TARGET_BUNDLE_DIR:AkiTilt_VST3> ${CMAKE_SOURCE_DIR}/release/AkiTilt.vst3)
     if (TARGET AkiTilt_AU)
-        add_custom_command(TARGET AkiTilt_AU POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/release
+        list(APPEND AKITILT_RELEASE_DEPS AkiTilt_AU)
+        list(APPEND AKITILT_RELEASE_CMDS
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 $<TARGET_BUNDLE_DIR:AkiTilt_AU> ${CMAKE_SOURCE_DIR}/release/AkiTilt.component)
     endif()
     if (TARGET AkiTilt_Standalone)
-        add_custom_command(TARGET AkiTilt_Standalone POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/release
+        list(APPEND AKITILT_RELEASE_DEPS AkiTilt_Standalone)
+        list(APPEND AKITILT_RELEASE_CMDS
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                 $<TARGET_BUNDLE_DIR:AkiTilt_Standalone> ${CMAKE_SOURCE_DIR}/release/AkiTilt.app)
     endif()
+    add_custom_target(AkiTiltReleaseCopy ALL
+        ${AKITILT_RELEASE_CMDS}
+        DEPENDS ${AKITILT_RELEASE_DEPS})
 else()
     add_custom_command(TARGET AkiTilt_VST3 POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/release
@@ -103,8 +111,16 @@ endif()
 
 juce_add_console_app(AkiTiltTests PRODUCT_NAME "AkiTiltTests")
 
+# The processor-level suite compiles the full plugin surface (editor and UI
+# included) so processBlock, state round-trips and factory presets are
+# reachable; the editor is never instantiated here.
 target_sources(AkiTiltTests PRIVATE
     Tests/EngineTests.cpp
+    Tests/ProcessorTests.cpp
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/UI/AkiLookAndFeel.cpp
+    Source/UI/XYPad.cpp
     Source/DSP/FormantShifterEngine.cpp)
 
 target_include_directories(AkiTiltTests PRIVATE Source)
@@ -117,6 +133,8 @@ target_link_libraries(AkiTiltTests
     PRIVATE
         juce::juce_dsp
         juce::juce_audio_processors
+        juce::juce_audio_utils
+        AkiTiltAssets
         juce::juce_audio_basics
         juce::juce_core
     PUBLIC

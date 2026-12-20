@@ -419,6 +419,8 @@ void XYPad::updateFromMouseEvent (const juce::MouseEvent& e)
 
 void XYPad::mouseDown (const juce::MouseEvent& e)
 {
+    if (onGestureStart)
+        onGestureStart();
     dragging = true;
     dragAnchorPos = e.position;
     dragAnchorCents = cursorCents;
@@ -437,14 +439,21 @@ void XYPad::mouseDrag (const juce::MouseEvent& e)
 void XYPad::mouseUp (const juce::MouseEvent&)
 {
     dragging = false;
+    if (onGestureEnd)
+        onGestureEnd();
 }
 
-void XYPad::mouseDoubleClick (const juce::MouseEvent&)
+void XYPad::mouseDoubleClick (const juce::MouseEvent& e)
 {
-    cursorCents = 0.0f;
-    cursorSemitones = 0.0f;
+    // Same axis rules as a drag: locked or auto-owned axes keep their value.
+    const bool holdX = autoX || lockX != e.mods.isAltDown();
+    const bool holdY = lockY != e.mods.isAltDown();
+    if (! holdX)
+        cursorCents = 0.0f;
+    if (! holdY)
+        cursorSemitones = 0.0f;
     if (onChange)
-        onChange (0.0f, 0.0f);
+        onChange (cursorCents, cursorSemitones);
     repaint();
 }
 
