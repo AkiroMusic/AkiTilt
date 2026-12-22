@@ -55,6 +55,14 @@ bool XYPad::setSpectrum (const float* magnitudes, const float* envelope, int cou
     return true;
 }
 
+void XYPad::setNeutralHint (bool showHint)
+{
+    if (showNeutralHint == showHint)
+        return;
+    showNeutralHint = showHint;
+    repaint();
+}
+
 void XYPad::setAutoMode (bool autoEnabled)
 {
     if (autoX == autoEnabled)
@@ -347,6 +355,32 @@ void XYPad::paint (juce::Graphics& g)
     g.fillEllipse (cx - 6.5f, cy - 6.5f, 13.0f, 13.0f);
     g.setColour (colours::contrast);
     g.fillEllipse (cx - 2.2f, cy - 2.2f, 4.4f, 4.4f);
+
+    // First-run hint: at the defaults nothing audible happens yet (Bands only
+    // reshapes the envelope once Formant is shifted), so say so on the panel
+    // instead of leaving a silent, apparently broken plugin. Centred along the
+    // bottom of the plot area, clear of the axis captions in the corners.
+    if (showNeutralHint && ! dragging)
+    {
+        const juce::String hint ("Move Formant off 0 ct to hear the effect");
+        const juce::Font hintFont (mono (10.5f));
+        const float textWidth = juce::GlyphArrangement::getStringWidth (hintFont, hint) + 22.0f;
+        auto hintArea = juce::Rectangle<float> (0.0f, 0.0f, textWidth, 21.0f)
+                            .withCentre ({ area.getCentreX(), area.getBottom() - 58.0f });
+        if (hintArea.getWidth() > area.getWidth() - 12.0f)
+            hintArea = hintArea.withWidth (area.getWidth() - 12.0f)
+                               .withCentre ({ area.getCentreX(), hintArea.getCentreY() });
+
+        juce::Path pill;
+        pill.addRoundedRectangle (hintArea, 10.5f);
+        g.setColour (colours::contrast.withAlpha (0.78f));
+        g.fillPath (pill);
+        g.setColour (colours::onContrastStrong.withAlpha (0.22f));
+        g.strokePath (pill, juce::PathStrokeType (1.0f));
+        g.setColour (colours::onContrastStrong);
+        g.setFont (hintFont);
+        g.drawText (hint, hintArea, juce::Justification::centred);
+    }
 
     g.restoreState();
 

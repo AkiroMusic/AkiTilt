@@ -44,7 +44,12 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Run offline DSP tests
+      # Engine + processor + GUI suites. The GUI cases build the real editor,
+      # check the layout at the default/minimum/maximum window sizes and
+      # rasterise it offscreen, so a layout regression fails the build instead
+      # of shipping. Windows and macOS runners both have a graphics context;
+      # no window is ever shown.
+      - name: Run offline tests
         shell: bash
         run: ./build/AkiTiltTests_artefacts/Release/AkiTiltTests | tee test_output.txt
 

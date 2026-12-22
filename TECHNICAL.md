@@ -4,7 +4,7 @@
 
 **技术文档**
 
-Version 2.0.1
+Version 2.0.2
 
 </div>
 
@@ -143,11 +143,11 @@ if limiter: out = tanh(out)
 - **Pad locks & modifiers**: the A / X / Y pill toggles sit at the pad's bottom-right — **A** engages Auto Formant, **X** and **Y** lock an axis at its current value for the drag; holding Alt inverts the locks for that gesture. Shift gives fine adjustment (drag deltas scaled to one eighth around the drag anchor), Ctrl snaps to a musical grid (100 ct / 1 semitone). A locked axis also disables its knob below (Formant for X, Pitch for Y — mouse-proof, marked with a padlock badge that releases the lock when clicked) until the lock is released, keeping the pad and the knob row in a single shared state. While Auto is on the X lock and the Formant badge are dimmed (unavailable, not hidden) and the Formant knob keeps working as the offset;
 - **FFT size selector & status**: a combo box in the right card attaches to the non-automatable `fftSize` choice parameter; a status label under it shows the live size and the latency it reports in milliseconds, refreshed by the timer only when the text changes;
 - **Mint theme**: `Source/UI/Theme.h` translates the Aki Design System §3.4 / Appendix B tokens into `juce::Colour` constants (bg #E8F0E5, contrast #22362A, accent #3D624C, ramp #8FA89A/#A3C4A9/#B5D7C3, …); `AkiLookAndFeel` implements the rotary (ramp-gradient arc + ink pointer), pill toggles, combo box and double-bezel cards. Fonts are Plus Jakarta Sans / Fraunces 72pt / IBM Plex Mono (OFL, static weights, embedded via BinaryData);
-- **Scaling**: the editor lays out in a 780×540 design space mapped by a single `scaled()` helper, resizing with a locked aspect ratio (minimum 620×429).
+- **Scaling**: every control lives in one `DesignSpaceCanvas` fixed at 780×540 design units; the canvas alone carries the window-size `AffineTransform`, so painting, fonts, strokes, path radii, padding and mouse hit-testing all scale by the same factor (JUCE inverts a child transform for hit-testing automatically). The canvas keeps its design-space bounds and is grown by the transform — sizing it in window pixels would clip painting below scale 1, because JUCE clips a transformed child to its local bounds in the child's own units. The transform has to sit on this child rather than on the editor: `AudioProcessorEditor::editorResized()` asserts that the editor's own transform stays the host's scale transform. Window resizing keeps a locked aspect ratio (minimum 620×429, maximum 1560×1080).
 
 ## 11　Tests
 
-`Tests/EngineTests.cpp` and `Tests/ProcessorTests.cpp` render offline assertions (the `AkiTiltTests` console target; the processor suite drives a real `AkiTiltAudioProcessor` through `prepareToPlay`/`processBlock` in 480-sample blocks):
+`Tests/EngineTests.cpp`, `Tests/ProcessorTests.cpp` and `Tests/GuiTests.cpp` render offline assertions (the `AkiTiltTests` console target; the processor suite drives a real `AkiTiltAudioProcessor` through `prepareToPlay`/`processBlock` in 480-sample blocks, and the GUI suite builds the real editor):
 
 **Formant engine**
 - Neutral settings reconstruct the input: finite output, wet/dry RMS ratio 1 ± 0.05, latency reported as the FFT size, and a latency-aligned null inside 5.0e-4 (the symmetric-Hann COLA-ripple floor);
@@ -183,13 +183,24 @@ if limiter: out = tanh(out)
 **Preset files**
 - User preset files round-trip through write → scan → read; the FFT-size mapping snaps to the nearest window and clamps to the supported range, and every factory preset carries a supported size.
 
+**GUI (`Tests/GuiTests.cpp`)**
+- The editor constructs, its single content child is the design-space canvas, and that canvas covers the window through its transform at the default 780×540, minimum 620×429 and maximum 1560×1080 sizes;
+- At every one of those sizes: each control's design-space rectangle stays inside the card it belongs to, the XY pad keeps its 490×300 footprint, all children inherit exactly the canvas scale, and an offscreen rasterisation shows real content (shades + local contrast), not a flat fill;
+- The editor keeps the identity transform (host scaling untouched) and the canvas transform is a pure uniform scale;
+- Interaction at 2× scale: a click at the knob's scaled centre resolves to that knob, and the window→canvas mapping recovers the design-space point — i.e. the transform is inverted for hit-testing, so the painted and clickable geometry agree;
+- All 20 documented controls are reachable by component id, the preset selector lists every factory preset, moving a knob writes through to its parameter, choosing a preset applies it, and A/B slots restore each other's values;
+- The first-run hint actually changes painted pixels on the pad, and a chosen preset name survives a state round-trip so the selector opens on the right entry;
+- Resize limits expose the documented minimum/maximum and lock the design aspect ratio.
+
+Setting `AKITILT_GUI_DUMP_DIR=<dir>` dumps PNGs of the editor at each size (and the pad with the hint visible) for visual inspection.
+
 ---
 
 <div align="center">
 
 # AkiTilt — 技术文档
 
-版本 2.0.1
+版本 2.0.2
 
 </div>
 

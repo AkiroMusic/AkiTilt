@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(AkiTilt VERSION 2.0.1 LANGUAGES C CXX)
+project(AkiTilt VERSION 2.0.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -111,12 +111,15 @@ endif()
 
 juce_add_console_app(AkiTiltTests PRODUCT_NAME "AkiTiltTests")
 
-# The processor-level suite compiles the full plugin surface (editor and UI
-# included) so processBlock, state round-trips and factory presets are
-# reachable; the editor is never instantiated here.
+# Three suites: DSP engine, processor (processBlock, state round-trips, factory
+# presets) and GUI. The GUI cases construct the real editor, check its layout
+# at the default/minimum/maximum window sizes and rasterise it offscreen —
+# compiling the editor is not the same as opening it, and before this suite a
+# layout regression could not fail CI.
 target_sources(AkiTiltTests PRIVATE
     Tests/EngineTests.cpp
     Tests/ProcessorTests.cpp
+    Tests/GuiTests.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/UI/AkiLookAndFeel.cpp
@@ -134,6 +137,7 @@ target_link_libraries(AkiTiltTests
         juce::juce_dsp
         juce::juce_audio_processors
         juce::juce_audio_utils
+        juce::juce_gui_basics
         AkiTiltAssets
         juce::juce_audio_basics
         juce::juce_core

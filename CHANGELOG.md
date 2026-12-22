@@ -2,6 +2,22 @@
 
 Notable changes to AkiTilt are documented in this file · 本文件记录 AkiTilt 的重要变更。
 
+## 2.0.2 — 2026-12-22
+
+- **Fixed (UI scaling):** resizing the window used to scale only the parent's layout — fonts, strokes, arc radii, tick marks and the inner spacing of every control stayed at their nominal size while the cards grew or shrank, so the panel drifted out of proportion at any size other than 780 × 540. All controls now live in one fixed 780 × 540 design-space canvas that carries the window-size transform, so painting, glyphs, spacing **and** mouse hit-testing scale together. This also fixes the same mismatch when a host applies a DPI scale.
+- **Fixed (canvas clipping):** the canvas keeps its design-space bounds and is grown by the transform; sizing it in window pixels would have clipped the right/bottom cards at scales below 1 (caught by the new GUI tests, not by eye).
+- **Fixed (preset display):** choosing a factory preset now records its name in the saved state, and opening an editor over a restored state selects the preset that state names — the selector no longer claims "Init" while the parameters hold something else.
+- **Added (first-run hint):** while the settings are genuinely inert (Formant 0 ct, Pitch 0 st, Tilt 0 dB, Air 0 %, Width 100 %, Out 0 dB, limiter and bypass off) the XY pad shows "Move Formant off 0 ct to hear the effect", so the transparent default no longer reads as a broken plugin.
+- **Added (GUI tests):** a third offline suite builds the real editor, asserts the default/minimum/maximum layouts, verifies every control stays inside its card at every size, checks that every child inherits the canvas scale, rasterises the panel offscreen, exercises knob/preset/A-B interaction and hit-testing at 2× scale, and covers the preset-name round-trip. Set `AKITILT_GUI_DUMP_DIR` to dump PNGs of the UI at each size. The suite is mutation-checked: disabling the canvas transform makes it fail.
+- Test count is now 115 offline assertions (engine + processor + GUI), up from 87.
+
+- **修复（UI 缩放）：** 以前改变窗口大小只缩放父级布局——字体、描边、圆弧半径、刻度线和各控件内部间距仍保持原始尺寸，卡片却随窗口缩放，因此只要不是 780 × 540 面板比例就会走形。现在所有控件都在同一个固定 780 × 540 的设计空间画布内，由画布统一承担窗口缩放变换，绘制、字形、间距**与鼠标命中测试**一起缩放。宿主 DPI 缩放引起的不一致同样被修复。
+- **修复（画布裁剪）：** 画布保持设计空间边界、由变换放大；若按窗口像素设定尺寸，缩小时右侧/底部卡片会被裁掉（该问题由新增 GUI 测试发现，肉眼未察觉）。
+- **修复（预设显示）：** 选择出厂预设时会把预设名写入保存的状态，编辑器在恢复的状态上打开时会选中该预设——参数是某个预设时，选择框不再显示 Init。
+- **新增（首次使用提示）：** 当所有设置确实不改变声音（Formant 0 ct、Pitch 0 st、Tilt 0 dB、Air 0 %、Width 100 %、Out 0 dB、limiter 与 bypass 关闭）时，XY 面板显示 "Move Formant off 0 ct to hear the effect"，避免把透明的默认状态误认为插件失效。
+- **新增（GUI 测试）：** 第三套离线测试构建真实编辑器，断言默认/最小/最大尺寸下的布局，验证每个控件在各尺寸下都在所属卡片内、所有子控件继承画布缩放、离屏栅格化面板、覆盖旋钮/预设/A-B 交互与 2× 缩放下命中测试，并覆盖预设名往返。设置 `AKITILT_GUI_DUMP_DIR` 可导出各尺寸 UI 的 PNG。该套测试已做变异验证：禁用画布变换后测试会失败。
+- 离线断言总数现为 115 条（引擎 + 处理器 + GUI），此前为 87 条。
+
 ## 2.0.1 — 2026-12-19
 
 - Fixed: Auto Formant now actually drives the engine (before, only the panel cursor moved — the audio was identical to manual mode).

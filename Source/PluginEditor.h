@@ -95,6 +95,44 @@ public:
     }
 };
 
+// Every control lives inside this fixed 780 x 540 "design space" canvas and
+// positions itself in design coordinates. The canvas alone carries the
+// window-size transform, so fonts, strokes, radii, padding and hit-testing
+// all scale by the same factor — previously only the parent's layout was
+// scaled, so the glyphs and inner spacing of the child controls stayed at
+// their nominal size and drifted out of proportion as the window grew or
+// shrank.
+//
+// Applying the transform to a child rather than to the editor itself is
+// required, not a style choice: AudioProcessorEditor::editorResized()
+// asserts that the editor's own transform stays the host's scale transform.
+class DesignSpaceCanvas final : public juce::Component
+{
+public:
+    static constexpr float designWidth = 780.0f;
+    static constexpr float designHeight = 540.0f;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    // The canvas keeps its 780 x 540 design bounds at every window size and
+    // this transform maps them onto the window. Deriving bounds from the
+    // window instead would clip painting at scales below 1, because JUCE clips
+    // a transformed child to its local bounds in design units.
+    void setDesignScale (float newScale);
+    float scale() const { return designScale; }
+
+    // The editor's content: painted under the children, so the card
+    // backgrounds and header sit behind the controls.
+    std::function<void (juce::Graphics&)> onPaintBackground;
+    // Fired after the transform update, so children can be placed in design
+    // coordinates (780 x 540 at any window size).
+    std::function<void()> onLayoutChildren;
+
+private:
+    float designScale = 1.0f;
+};
+
 class AkiTiltAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                           private juce::Timer
 {
@@ -105,22 +143,33 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    // Advertised size limits, in window pixels. Public so the GUI tests can
+    // assert the layout at the extremes the user (or host) can actually
+    // resize to.
+    static constexpr int defaultWidth = 780;
+    static constexpr int defaultHeight = 540;
+    static constexpr int minimumWidth = 620;
+    static constexpr int minimumHeight = 429;
+    static constexpr int maximumWidth = 1560;
+    static constexpr int maximumHeight = 1080;
+
 private:
     void timerCallback() override;
     void saveCurrentSlot();
     void loadPreset (int index);
     void refreshPresets (int selectedIndex);
+    void selectPresetFromState();
     void applyPresetEntry (int index);
     void openSaveDialog();
     void refreshAutoMode();
+    void refreshNeutralHint();
 
-    // Design-space (780x540) to actual-size mapping shared by paint() and
-    // resized().
-    float scale() const { return (float) getWidth() / 780.0f; }
-    juce::Rectangle<float> scaled (float x, float y, float w, float h) const;
+    void paintBackground (juce::Graphics&);
+    void layoutCanvasChildren();
 
     AkiTiltAudioProcessor& processorRef;
     AkiLookAndFeel lookAndFeel;
+    DesignSpaceCanvas canvas;
 
     XYPad pad;
     PresetBar presetBar;

@@ -19,6 +19,10 @@
 // AkiTiltAudioProcessor and returns its own failure count.
 int runProcessorTests();
 
+// Defined in GuiTests.cpp: builds the real editor, checks the layout at the
+// default/minimum/maximum sizes and rasterises it. Returns its own failures.
+int runGuiTests();
+
 namespace
 {
 constexpr double testSampleRate = 48000.0;
@@ -700,6 +704,10 @@ int main()
     // Processor-level suite lives in its own translation unit; its failures
     // count into the same total.
     failures += runProcessorTests();
+
+    // GUI suite last: it needs a message manager and the graphics stack, and
+    // the DSP/processor cases must not depend on either.
+    failures += runGuiTests();
 
     std::printf ("%s\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED");
     return failures == 0 ? 0 : 1;

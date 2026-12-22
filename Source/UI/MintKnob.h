@@ -43,6 +43,11 @@ public:
         slider.onValueChange = [this]()
         { readout.setText (format (slider.getValue()), juce::dontSendNotification); };
 
+        // Stable identities so the GUI tests (and any future host-driven UI
+        // automation) can reach the rotary itself, not just this composite.
+        slider.setComponentID (juce::String (paramId) + ".slider");
+        title.setComponentID (juce::String (paramId) + ".title");
+        readout.setComponentID (juce::String (paramId) + ".readout");
     }
 
     // TooltipWindow only reads the deepest component under the mouse, and

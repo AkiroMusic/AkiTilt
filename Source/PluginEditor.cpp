@@ -75,9 +75,13 @@ AkiTiltAudioProcessorEditor::AkiTiltAudioProcessorEditor (AkiTiltAudioProcessor&
                 pitch->setValueNotifyingHost (normalized);
         }
     };
-    addAndMakeVisible (pad);
+    canvas.addAndMakeVisible (pad);
 
     refreshPresets (0);
+    // A host reopening a project (or a user preset) restored a state whose
+    // presetName names the entry it came from: start on that entry instead of
+    // always claiming "Init".
+    selectPresetFromState();
     presetBar.onPresetChosen = [this] (int index) { applyPresetEntry (index); };
     presetBar.onPrev = [this]()
     {
@@ -105,10 +109,10 @@ AkiTiltAudioProcessorEditor::AkiTiltAudioProcessorEditor (AkiTiltAudioProcessor&
         auto& tree = processorRef.getParameterTree();
         tree.replaceState (slotTrees[slot == 'A' ? 0 : 1]);
     };
-    addAndMakeVisible (presetBar);
+    canvas.addAndMakeVisible (presetBar);
 
-    addAndMakeVisible (limiterButton);
-    addAndMakeVisible (bypassButton);
+    canvas.addAndMakeVisible (limiterButton);
+    canvas.addAndMakeVisible (bypassButton);
 
     // FFT size selector: the items must exist before the attachment syncs,
     // so the attachment is created here instead of the init list.
@@ -125,19 +129,19 @@ AkiTiltAudioProcessorEditor::AkiTiltAudioProcessorEditor (AkiTiltAudioProcessor&
     fftBox.setTooltip ("Analysis window size - smaller = lower latency and tighter"
                        " tracking, larger = smoother formants. Changing it briefly"
                        " silences the wet path.");
-    addAndMakeVisible (fftBox);
+    canvas.addAndMakeVisible (fftBox);
     fftAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
         p.getParameterTree(), fftSize, fftBox);
 
     autoFormantButton.setTooltip ("Auto formant - the shift follows the detected"
                                   " input pitch; the knob becomes a fine offset");
-    addAndMakeVisible (autoFormantButton);
+    canvas.addAndMakeVisible (autoFormantButton);
     autoFormantButton.onStateChange = [this] { refreshAutoMode(); };
 
     for (auto* b : { &xLock, &yLock })
     {
         b->setClickingTogglesState (true);
-        addAndMakeVisible (b);
+        canvas.addAndMakeVisible (b);
     }
     xLock.onStateChange = [this]()
     {
@@ -172,28 +176,54 @@ AkiTiltAudioProcessorEditor::AkiTiltAudioProcessorEditor (AkiTiltAudioProcessor&
 
     for (auto* knob : { &formantKnob, &bandsKnob, &pitchKnob, &tiltKnob, &mixKnob,
                         &widthKnob, &airKnob, &toneKnob, &outKnob })
-        addAndMakeVisible (*knob);
+        canvas.addAndMakeVisible (*knob);
 
     // Overlay badges must sit above the (disabled) knobs to catch clicks.
-    addChildComponent (formantLockBadge);
-    addChildComponent (pitchLockBadge);
+    canvas.addChildComponent (formantLockBadge);
+    canvas.addChildComponent (pitchLockBadge);
 
-    addAndMakeVisible (inMeter);
-    addAndMakeVisible (outMeter);
+    canvas.addAndMakeVisible (inMeter);
+    canvas.addAndMakeVisible (outMeter);
 
     statusLabel.setText ({}, juce::dontSendNotification);
     statusLabel.setFont (mono (10.0f));
     statusLabel.setColour (juce::Label::textColourId, colours::textSecondary);
     statusLabel.setJustificationType (juce::Justification::centredLeft);
-    addAndMakeVisible (statusLabel);
+    canvas.addAndMakeVisible (statusLabel);
 
     slotTrees[0] = processorRef.getParameterTree().copyState();
     slotTrees[1] = slotTrees[0];
 
-    setSize (780, 540);
+    // Everything above was added to the canvas, the editor's only child and
+    // the only component carrying the window-size transform.
+    canvas.onPaintBackground = [this] (juce::Graphics& g) { paintBackground (g); };
+    canvas.onLayoutChildren = [this]() { layoutCanvasChildren(); };
+    addAndMakeVisible (canvas);
+    canvas.setDesignScale (1.0f);
+
+    // Stable IDs for the GUI tests (and for host-side UI automation).
+    pad.setComponentID ("xyPad");
+    presetBar.setComponentID ("presetBar");
+    limiterButton.setComponentID ("limiter");
+    bypassButton.setComponentID ("power");
+    autoFormantButton.setComponentID ("autoFormant");
+    xLock.setComponentID ("lockX");
+    yLock.setComponentID ("lockY");
+    fftBox.setComponentID ("fftSize");
+    inMeter.setComponentID ("inMeter");
+    outMeter.setComponentID ("outMeter");
+    statusLabel.setComponentID ("status");
+    presetBar.selector.setComponentID ("presetSelector");
+    presetBar.slotA.setComponentID ("slotA");
+    presetBar.slotB.setComponentID ("slotB");
+    presetBar.save.setComponentID ("presetSave");
+
+    setSize (defaultWidth, defaultHeight);
     setResizable (true, true);
-    setResizeLimits (620, 429, 1560, 1080);
-    getConstrainer()->setFixedAspectRatio (780.0 / 540.0);
+    setResizeLimits (minimumWidth, minimumHeight, maximumWidth, maximumHeight);
+    getConstrainer()->setFixedAspectRatio ((double) defaultWidth / (double) defaultHeight);
+    // Paint the first frame in its true state rather than waiting for the timer.
+    refreshNeutralHint();
     startTimerHz (30);
 }
 
@@ -227,6 +257,24 @@ void AkiTiltAudioProcessorEditor::refreshAutoMode()
                                        : ""));
 }
 
+void AkiTiltAudioProcessorEditor::refreshNeutralHint()
+{
+    // At Formant 0 ct / Pitch 0 st with no tilt, air, width shift or gain
+    // change the plugin is genuinely transparent, which is easy to mistake for
+    // a broken plugin — say so on the pad. The hint clears as soon as any of
+    // those is engaged (limiter and bypass included, since both change the
+    // output), so it never lies about an audible state.
+    const bool inert = std::abs (formantParam->load()) < 0.5f
+                    && std::abs (pitchParam->load()) < 0.01f
+                    && std::abs (tiltParam->load()) < 0.05f
+                    && airParam->load() < 0.5f
+                    && std::abs (widthParam->load() - 100.0f) < 0.5f
+                    && std::abs (outParam->load()) < 0.05f
+                    && ! limiterButton.getToggleState()
+                    && ! bypassButton.getToggleState();
+    pad.setNeutralHint (inert);
+}
+
 void AkiTiltAudioProcessorEditor::timerCallback()
 {
     refreshAutoMode();
@@ -254,6 +302,8 @@ void AkiTiltAudioProcessorEditor::timerCallback()
     }
     pad.setOverlay (bandsParam->load(), tiltParam->load(), widthParam->load(),
                     airParam->load(), toneParam->load(), outParam->load());
+
+    refreshNeutralHint();
 
     // Live status: the current STFT size and its reported latency.
     const double sr = processorRef.getSampleRate() > 0.0 ? processorRef.getSampleRate() : 48000.0;
@@ -295,9 +345,19 @@ void AkiTiltAudioProcessorEditor::applyPresetEntry (int index)
     // state actually parses as a preset, otherwise keep the old selection.
     bool applied = true;
     if (entry.isFactory)
+    {
         aki::presets::apply (processorRef.getParameterTree(), entry.factoryIndex);
+        // Factory presets only push parameter values, so record the name
+        // explicitly: the selector must still identify this preset after the
+        // host saves and reloads the project.
+        processorRef.getParameterTree().state.setProperty ("presetName", entry.name, nullptr);
+    }
     else
+    {
         applied = aki::presets::applyFile (processorRef.getParameterTree(), entry.file);
+        if (applied)
+            processorRef.getParameterTree().state.setProperty ("presetName", entry.name, nullptr);
+    }
     if (! applied)
     {
         presetBar.setSelectedIndex (currentPresetIndex);
@@ -305,6 +365,31 @@ void AkiTiltAudioProcessorEditor::applyPresetEntry (int index)
     }
     currentPresetIndex = index;
     presetBar.setSelectedIndex (index);
+}
+
+void AkiTiltAudioProcessorEditor::selectPresetFromState()
+{
+    // The preset name rides inside the saved parameter state (PresetManager
+    // writes "presetName"), so a state the host restored — or a user preset
+    // file the plugin was reopened on — can name itself. Without this the
+    // selector always showed "Init" while the parameters held something else,
+    // which reads as a broken preset browser.
+    const auto name = processorRef.getParameterTree()
+                          .state.getProperty ("presetName").toString();
+    if (name.isEmpty())
+        return;
+
+    for (int i = 0; i < (int) presetEntries.size(); ++i)
+    {
+        if (presetEntries[(size_t) i].name == name)
+        {
+            currentPresetIndex = i;
+            presetBar.setSelectedIndex (i);
+            return;
+        }
+    }
+    // A name with no matching entry (the file was renamed or deleted) leaves
+    // the selector on its previous item rather than lying about it.
 }
 
 void AkiTiltAudioProcessorEditor::loadPreset (int index)
@@ -362,15 +447,56 @@ void AkiTiltAudioProcessorEditor::openSaveDialog()
     }), false);
 }
 
-juce::Rectangle<float> AkiTiltAudioProcessorEditor::scaled (float x, float y, float w, float h) const
+//==============================================================================
+// Design-space canvas: the editor's single child. It is laid out at a fixed
+// 780 x 540 design size and scaled as a whole, so every child's own painting
+// (fonts, strokes, tick marks, glyph paths) scales with the window instead of
+// staying at nominal size while only the parent's layout grew.
+
+void DesignSpaceCanvas::setDesignScale (float newScale)
 {
-    const float s = scale();
-    return { x * s, y * s, w * s, h * s };
+    newScale = juce::jmax (0.01f, newScale);
+    designScale = newScale;
+
+    // Bounds stay at the design size; only the transform grows them. That
+    // matters beyond aesthetics: JUCE clips a transformed child against its
+    // local bounds expressed in the child's own (design) units, so a canvas
+    // sized in window pixels would cut off everything past that edge at
+    // scales below 1 — the right and bottom cards would vanish when the window
+    // was shrunk.
+    setBounds (0, 0, juce::roundToInt (designWidth), juce::roundToInt (designHeight));
+    setTransform (juce::AffineTransform::scale (designScale));
+
+    if (onLayoutChildren != nullptr)
+        onLayoutChildren();
 }
 
-void AkiTiltAudioProcessorEditor::paint (juce::Graphics& g)
+void DesignSpaceCanvas::resized()
 {
-    auto bounds = getLocalBounds().toFloat();
+    // Position children in design coordinates; the transform does the rest and
+    // is inverted automatically for mouse hit-testing and host automation.
+    if (onLayoutChildren != nullptr)
+        onLayoutChildren();
+}
+
+void DesignSpaceCanvas::paint (juce::Graphics& g)
+{
+    if (onPaintBackground != nullptr)
+        onPaintBackground (g);
+}
+
+void AkiTiltAudioProcessorEditor::paint (juce::Graphics&)
+{
+    // The canvas paints the whole panel; nothing belongs to the editor itself.
+}
+
+void AkiTiltAudioProcessorEditor::paintBackground (juce::Graphics& g)
+{
+    // Design-space painting: the canvas transform hands these coordinates to
+    // the window scale, so fonts and radii must NOT be pre-multiplied here.
+    auto bounds = juce::Rectangle<float> (0.0f, 0.0f,
+                                          DesignSpaceCanvas::designWidth,
+                                          DesignSpaceCanvas::designHeight);
 
     g.setColour (colours::bgBase);
     g.fillAll();
@@ -387,32 +513,43 @@ void AkiTiltAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFillType (juce::FillType (aurora2));
     g.fillAll();
 
-    auto card = [&] (juce::Rectangle<float> r, juce::Colour fill, float radius, bool shadow)
-    { AkiLookAndFeel::drawCard (g, r, fill, radius, shadow); };
+    auto card = [&] (float x, float y, float w, float h, juce::Colour fill)
+    { AkiLookAndFeel::drawCard (g, { x, y, w, h }, fill, 24.0f, true); };
 
-    card (scaled (18.0f, 14.0f, 744.0f, 58.0f), colours::surface1, 24.0f, true);
-    card (scaled (518.0f, 82.0f, 244.0f, 300.0f), colours::surface1, 24.0f, true);
-    card (scaled (18.0f, 394.0f, 744.0f, 96.0f), colours::surface1, 24.0f, true);
+    card (18.0f, 14.0f, 744.0f, 58.0f, colours::surface1);
+    card (518.0f, 82.0f, 244.0f, 300.0f, colours::surface1);
+    card (18.0f, 394.0f, 744.0f, 96.0f, colours::surface1);
 
     g.setColour (colours::textPrimary);
-    g.setFont (display (23.0f * scale()));
-    g.drawText ("AkiTilt", scaled (24.0f, 20.0f, 220.0f, 30.0f), juce::Justification::centredLeft);
+    g.setFont (display (23.0f));
+    g.drawText ("AkiTilt", juce::Rectangle<float> (24.0f, 20.0f, 220.0f, 30.0f),
+                juce::Justification::centredLeft);
 
     g.setColour (colours::textSecondary);
-    g.setFont (sansSemiBold (9.5f * scale()));
+    g.setFont (sansSemiBold (9.5f));
     g.drawText ("FORMANT & TEXTURE MORPH  -  FOR BOTANICA MAKERS",
-                scaled (25.0f, 50.0f, 320.0f, 14.0f), juce::Justification::centredLeft);
+                juce::Rectangle<float> (25.0f, 50.0f, 320.0f, 14.0f),
+                juce::Justification::centredLeft);
 
     g.setColour (colours::textSecondary);
-    g.setFont (mono (10.5f * scale()));
-    g.drawText ("v2.0.1  -  Akiro", scaled (400.0f, 502.0f, 336.0f, 16.0f),
+    g.setFont (mono (10.5f));
+    g.drawText ("v2.0.2  -  Akiro", juce::Rectangle<float> (400.0f, 502.0f, 336.0f, 16.0f),
                 juce::Justification::centredRight);
 }
 
 void AkiTiltAudioProcessorEditor::resized()
 {
-    auto rect = [this] (float x, float y, float w, float h)
-    { return scaled (x, y, w, h).toNearestInt(); };
+    // The canvas is laid out in design units and transformed up to the window:
+    // 780 x 540 content at every window size. Its own bounds follow the window
+    // through the scale, which keeps paint clipping correct at scales below 1.
+    const float scale = (float) getWidth() / DesignSpaceCanvas::designWidth;
+    canvas.setDesignScale (scale);
+}
+
+void AkiTiltAudioProcessorEditor::layoutCanvasChildren()
+{
+    auto rect = [] (float x, float y, float w, float h)
+    { return juce::Rectangle<float> { x, y, w, h }.toNearestInt(); };
 
     presetBar.setBounds (rect (346, 29, 372, 28));
     bypassButton.setBounds (rect (722, 30, 26, 26));

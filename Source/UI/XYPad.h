@@ -57,6 +57,10 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
+    // Shown while the settings are audibly inert (Formant and Pitch both at
+    // 0), so the first-run state does not read as "the plugin does nothing".
+    void setNeutralHint (bool showHint);
+
 private:
     void updateFromMouseEvent (const juce::MouseEvent&);
     float binToNormX (int bin) const;
@@ -79,6 +83,7 @@ private:
 
     bool lockX = false, lockY = false;
     bool autoX = false;
+    bool showNeutralHint = false;
     float autoCursorCents = 0.0f;
     juce::Point<float> dragAnchorPos;
     float dragAnchorCents = 0.0f, dragAnchorSemitones = 0.0f;

@@ -87,12 +87,16 @@ cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OS
 cmake --build build --config Release
 ```
 
-Offline DSP tests:
+Offline tests (engine, processor and GUI — the GUI suite builds the real
+editor and checks its layout at the minimum/default/maximum window sizes):
 
 ```bash
 cmake --build build --config Release --target AkiTiltTests
 build/AkiTiltTests_artefacts/Release/AkiTiltTests
 ```
+
+Set `AKITILT_GUI_DUMP_DIR=<dir>` when running the tests to also dump PNGs of
+the UI at each window size.
 
 Continuous integration builds both platforms and runs the tests on pushes
 to `main`, pull requests, manual runs, and `v*` tags
@@ -104,7 +108,7 @@ Documentation: [User Manual](MANUAL.md) · [Technical Notes](TECHNICAL.md).
 
 ```
 Source/            Plugin sources (DSP / UI / presets)
-Tests/             Offline engine tests
+Tests/             Offline engine, processor and GUI tests
 Assets/            Fonts and media assets
 docs/              GitHub Pages site
 release/           Local build output, refreshed on every build (git-ignored)
@@ -181,12 +185,14 @@ cmake -S . -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OS
 cmake --build build --config Release
 ```
 
-离线 DSP 测试：
+离线测试（引擎、处理器与 GUI——GUI 套件会构建真实编辑器并检查最小/默认/最大窗口尺寸下的布局）：
 
 ```bash
 cmake --build build --config Release --target AkiTiltTests
 build/AkiTiltTests_artefacts/Release/AkiTiltTests
 ```
+
+运行测试时设置 `AKITILT_GUI_DUMP_DIR=<目录>` 可同时导出各窗口尺寸下 UI 的 PNG。
 
 持续集成会在推送到 main、Pull Request、手动触发以及 v* tag 推送时构建双平台并运行测试（`.github/workflows/build.yml`）。
 
@@ -196,7 +202,7 @@ build/AkiTiltTests_artefacts/Release/AkiTiltTests
 
 ```
 Source/            插件源码（DSP / UI / 预设）
-Tests/             离线引擎测试
+Tests/             离线引擎、处理器与 GUI 测试
 Assets/            字体与媒体资源
 docs/              GitHub Pages 落地页
 release/           本地构建产物，随构建自动更新（git 忽略）

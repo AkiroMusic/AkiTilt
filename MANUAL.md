@@ -4,7 +4,7 @@
 
 **User Manual　·　使用说明书**
 
-Version 2.0.1
+Version 2.0.2
 
 ---
 
@@ -261,6 +261,17 @@ shift, so it only shapes the sound while **Formant is away from 0** — at
 design. Set Formant to ±400 ct, then sweep Bands 3 → 20 and watch the warm
 envelope curve on the panel change with it.
 
+**The plugin seems to do nothing at all.** At the defaults (Formant 0 ct,
+Pitch 0 st, Tilt 0 dB, Air 0 %, Width 100 %, Out 0 dB, limiter off) AkiTilt
+is deliberately transparent. While the settings are in that state the XY pad
+shows a hint reading *"Move Formant off 0 ct to hear the effect"*; it clears
+as soon as anything audible is engaged. Also check that the power button is
+lit and that Dry/Wet is not at 0 %.
+
+**The window can be resized.** Drag the bottom-right corner (or let the host
+resize it) between 620 × 429 and 1560 × 1080; the aspect ratio is locked and
+the whole panel — text, knobs and spacing — scales with the window.
+
 **Automation.** Every control except the FFT size is host-automatable. The
 XY pad writes the Formant and Pitch parameters, so pad moves can also be
 drawn as automation curves.
@@ -301,7 +312,7 @@ tones for a firm lock.
 | Latency | FFT-size dependent, 128…4096 samples (default 2048), reported to host; Pitch ≠ 0 adds ≈ 1024 samples (≈ 21 ms @ 48 kHz) on the wet path, unreported |
 | Parameters | 13 (12 automatable; FFT Size is a setup setting) |
 | Presets | 9 factory presets, A/B compare |
-| Test coverage | Offline DSP test suite (`AkiTiltTests`) |
+| Test coverage | Offline engine, processor and GUI suite (`AkiTiltTests`) |
 | License | GNU GPL v3 |
 
 ---
@@ -312,7 +323,7 @@ tones for a firm lock.
 
 **使用说明书**
 
-版本 2.0.1
+版本 2.0.2
 
 ---
 
@@ -468,6 +479,10 @@ A/B 保存两套完整设置；来回切换才能诚实地判断改动。
 
 **Bands 好像没效果。** Bands 设定的是 formant 移动的分析分辨率，只在 **Formant 偏离 0** 时参与塑形——0 ct 时移动比为 1，任何 Bands 值在数学上都不产生变化（算法设计如此）。把 Formant 设到 ±400 ct，再在 3 → 20 之间扫 Bands，同时观察面板上暖色包络曲线的变化。
 
+**插件好像完全没效果。** 默认设置下（Formant 0 ct、Pitch 0 st、Tilt 0 dB、Air 0 %、Width 100 %、Out 0 dB、限制器关闭）AkiTilt 是刻意透明的。处于该状态时 XY 面板会显示提示 *"Move Formant off 0 ct to hear the effect"*，一旦有可听处理介入提示即消失。另外请确认电源按钮处于点亮状态、Dry/Wet 不在 0 %。
+
+**窗口可以调整大小。** 拖动右下角（或由宿主调整窗口）在 620 × 429 至 1560 × 1080 之间缩放；宽高比锁定，整个面板——文字、旋钮与间距——随窗口同比缩放。
+
 **自动化。** 除 FFT 尺寸外的所有控件都可被宿主自动化。XY Pad 写入的是 Formant 与 Pitch 两个参数，pad 上的动作也可以画成自动化曲线。
 
 **切换 FFT 尺寸时有一瞬静音。** 更换分析窗口会重启 formant 引擎：湿路短暂无声,上报的延迟也随之变化。请停止播放时切换,或用 Dry/Wet 的短暂下降来掩盖。
@@ -487,5 +502,5 @@ A/B 保存两套完整设置；来回切换才能诚实地判断改动。
 | 延迟 | 随 FFT 尺寸,128…4096 采样（默认 2048）,已上报宿主；Pitch ≠ 0 时湿路另加约 1024 采样（48 kHz 下约 21 ms），不上报 |
 | 参数 | 13 个（12 个可自动化；FFT Size 为设定项） |
 | 预设 | 9 个出厂预设，A/B 对比 |
-| 测试 | 离线 DSP 测试套件（`AkiTiltTests`） |
+| 测试 | 离线引擎、处理器与 GUI 测试套件（`AkiTiltTests`） |
 | 许可证 | GNU GPL v3 |
